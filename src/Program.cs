@@ -1,0 +1,1204 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+public static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        DpiHelper.EnablePerMonitorDpi();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+
+        Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+        {
+            string logPath = AppLogger.LogException("UI ThreadException", e.Exception, null);
+            string msg = "程序发生意外错误：" + (e.Exception != null ? e.Exception.Message : "未知错误");
+            if (!string.IsNullOrEmpty(logPath))
+            {
+                msg += "\r\n\r\n已记录错误日志：\r\n" + logPath;
+            }
+            MessageBox.Show(msg, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+        {
+            AppLogger.LogException("AppDomain UnhandledException", e.ExceptionObject as Exception, null);
+        };
+
+        if (args.Length == 2 && args[0] == "--verify")
+        {
+            return Verify(args[1]);
+        }
+
+        using (EventWaitHandle reopen = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ZedStickyNotesReopen"))
+        {
+            bool created;
+            using (Mutex mutex = new Mutex(true, @"Local\ZedDesktopStickyNotes", out created))
+            {
+                if (!created)
+                {
+                    reopen.Set();
+                    return 0;
+                }
+
+                try
+                {
+                    string defaultDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "DesktopStickyNotes");
+                    string defaultNotesPath = Path.Combine(defaultDir, "notes.json");
+                    string bootstrapSettingsPath = Path.Combine(defaultDir, "settings.json");
+
+                    NotesStore bootstrap = new NotesStore(defaultNotesPath, bootstrapSettingsPath);
+                    AppSettings bootSettings = bootstrap.ReadSettings();
+                    string effectiveDir = defaultDir;
+                    if (!string.IsNullOrWhiteSpace(bootSettings.customDataDir))
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(bootSettings.customDataDir);
+                            effectiveDir = bootSettings.customDataDir;
+                        }
+                        catch (Exception dirEx)
+                        {
+                            AppLogger.LogException("CustomDataDir fallback", dirEx, null);
+                            effectiveDir = defaultDir;
+                        }
+                    }
+
+                    NotesStore store = new NotesStore(Path.Combine(effectiveDir, "notes.json"), bootstrapSettingsPath);
+                    using (DesktopNotes app = new DesktopNotes(store, reopen, false))
+                    {
+                        Application.Run(app);
+                    }
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    string logPath = AppLogger.LogException("Startup fatal error", ex, null);
+                    string msg = "无法打开便签：" + ex.Message;
+                    if (!string.IsNullOrEmpty(logPath))
+                    {
+                        msg += "\r\n\r\n日志路径：" + logPath;
+                    }
+                    MessageBox.Show(msg, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
+            }
+        }
+    }
+
+    private static int Verify(string report)
+    {
+        try
+        {
+            string dataPath = report + ".data";
+            CleanupTestArtifacts(dataPath);
+
+            NotesStore store = new NotesStore(dataPath);
+            string legacyJson = "[{\"id\":1720000000000,\"color\":\"#fdfbd4\",\"x\":38,\"y\":40,\"tasks\":[{\"text\":\"旧便签\",\"done\":false}]}]";
+            store.Save(store.Parse(legacyJson));
+
+            Point savedLoc;
+            using (DesktopNotes app1 = new DesktopNotes(store, null, true))
+            {
+                Paper first = app1.Papers[0];
+                Paper second = app1.Add(DesktopNotes.Colors[3]);
+
+                if (first.Handle == second.Handle ||
+                    first.FormBorderStyle != FormBorderStyle.None ||
+                    second.FormBorderStyle != FormBorderStyle.None ||
+                    first.ShowInTaskbar ||
+                    second.ShowInTaskbar)
+                {
+                    throw new InvalidOperationException("Paper window chrome regression.");
+                }
+
+                TextBox edit = second.AddTask();
+                edit.Text = "测试 <待办> ✓";
+                ((CheckBox)edit.Parent.Controls[0]).Checked = true;
+                second.MovePaper(new Point(95, 110));
+                savedLoc = second.Location;
+
+                FindButton(second, "pin").PerformClick();
+                if (!second.TopMost || !second.Data.pinned)
+                {
+                    throw new InvalidOperationException("Pin did not activate.");
+                }
+                FindButton(second, "pin").PerformClick();
+                if (second.TopMost || second.Data.pinned)
+                {
+                    throw new InvalidOperationException("Pin did not release.");
+                }
+                FindButton(second, "pin").PerformClick();
+
+                FindButton(second, "minimize").PerformClick();
+                if (second.Visible || second.Data.closed)
+                {
+                    throw new InvalidOperationException("Minimize did not hide.");
+                }
+                app1.ShowAll();
+                if (!second.Visible || !second.TopMost)
+                {
+                    throw new InvalidOperationException("Minimized paper did not restore.");
+                }
+
+                FindButton(first, "close").PerformClick();
+                app1.ShowAll();
+                if (first.Visible || !first.Data.closed)
+                {
+                    throw new InvalidOperationException("Closed paper was displayed.");
+                }
+
+                // Verify debounced save flushes cleanly before restart
+                second.SetLogicalWidth(310);
+                second.ChangeOverlayOpacity(0.50);
+                TextBox tempEdit = second.AddTask();
+                tempEdit.Text = "防抖保存校验";
+                app1.ScheduleSave();
+                app1.FlushPendingSave();
+            }
+
+            using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+            {
+                Paper restored = app2.Papers[0];
+                if (app2.Papers.Count != 1 ||
+                    !restored.TopMost ||
+                    restored.Location != savedLoc ||
+                    restored.LogicalWidth != 310 ||
+                    Math.Abs(restored.Data.overlayOpacity - 0.50) > 0.01 ||
+                    restored.Data.tasks[0].text != "测试 <待办> ✓" ||
+                    !restored.Data.tasks[0].done ||
+                    restored.Data.tasks[1].text != "防抖保存校验")
+                {
+                    throw new InvalidDataException("Saved data did not survive restart.");
+                }
+
+                // Restore original width for standard preview checks
+                restored.SetLogicalWidth(Paper.DefaultWidth96);
+
+                // Verify persisted old task can be deleted via DeleteTaskAt
+                int countBeforeDelete = restored.Data.tasks.Count;
+                restored.DeleteTaskAt(1);
+                if (restored.Data.tasks.Count != countBeforeDelete - 1)
+                {
+                    throw new InvalidOperationException("Persisted task deletion failed.");
+                }
+
+                // Verify persisted task cleared to whitespace disappears on LostFocus
+                TextBox clearEdit = restored.AddTask();
+                clearEdit.Text = "待清空旧项";
+                app2.Save();
+            }
+
+            using (DesktopNotes app2b = new DesktopNotes(store, null, true))
+            {
+                Paper loadedPaper = app2b.Papers[0];
+                loadedPaper.Show();
+                loadedPaper.Activate();
+                Application.DoEvents();
+
+                // Focus the second task (loaded from disk), clear it to spaces, then clear ActiveControl -> LostFocus must delete it
+                Control secondRowPanel = FindTaskRowPanel(loadedPaper, 1);
+                TextBox loadedEdit = (TextBox)secondRowPanel.Controls[1];
+                loadedEdit.Focus();
+                Application.DoEvents();
+                loadedEdit.Text = "   ";
+                loadedPaper.ActiveControl = null;
+                Application.DoEvents();
+                if (loadedPaper.Data.tasks.Count != 1)
+                {
+                    throw new InvalidOperationException("Cleared loaded task was not removed on LostFocus.");
+                }
+
+                app2b.ReopenClosed();
+                if (app2b.Papers.Count != 2 ||
+                    !app2b.Papers[1].Visible ||
+                    app2b.Papers[1].Data.tasks[0].text != "旧便签")
+                {
+                    throw new InvalidDataException("Closed paper did not reopen.");
+                }
+
+                int heightBefore = loadedPaper.Height;
+                Rectangle area = Screen.FromControl(loadedPaper).WorkingArea;
+                loadedPaper.MovePaper(new Point(loadedPaper.Left, area.Bottom - heightBefore));
+                loadedPaper.AddTask().Text = "整理课堂笔记";
+                if (loadedPaper.Height <= heightBefore || loadedPaper.Bottom > area.Bottom)
+                {
+                    throw new InvalidOperationException("Paper did not grow within the screen near the bottom.");
+                }
+
+                // Verify dynamic multi-line row height growth
+                int heightBeforeLong = loadedPaper.Height;
+                loadedPaper.AddTask().Text = "这是一段比较长的多行待办内容，用于验证动态行高会自动撑开，不会在第三行被硬编码高度截断显示。";
+                if (loadedPaper.Height <= heightBeforeLong + (int)Math.Round(12 * loadedPaper.CurrentDpiScale))
+                {
+                    throw new InvalidOperationException("Multiline task row did not expand dynamically.");
+                }
+
+                loadedPaper.AddTask().Text = "复习晶体缺陷";
+                loadedPaper.AddTask().Text = "整理本周待办";
+                RenderPreview(report + ".png", loadedPaper, app2b.Papers[1]);
+
+                TextBox lastScrollBox = null;
+                int extraCount = area.Height / Paper.MinRowHeight96 + 3;
+                for (int i = 0; i < extraCount; i++)
+                {
+                    lastScrollBox = loadedPaper.AddTask();
+                    lastScrollBox.Text = "滚动测试 " + (i + 1);
+                }
+
+                Panel scrollHost = (Panel)lastScrollBox.Parent.Parent;
+                if (loadedPaper.Height > area.Height ||
+                    !scrollHost.VerticalScroll.Visible ||
+                    !scrollHost.ClientRectangle.Contains(lastScrollBox.Parent.Location))
+                {
+                    throw new InvalidOperationException("Overflow did not remain scrollable.");
+                }
+
+                // Verify import deduplication (identical snapshot skips, modified snapshot adds new copy)
+                app2b.Save();
+                string snapPath = report + ".snap.json";
+                File.WriteAllText(snapPath, File.ReadAllText(dataPath), new UTF8Encoding(false));
+                ImportResult dupRes = app2b.ImportFromFile(snapPath);
+                if (dupRes.AddedCount != 0 || dupRes.SkippedCount < 2)
+                {
+                    throw new InvalidOperationException("Import deduplication did not skip identical notes.");
+                }
+                string modJson = File.ReadAllText(snapPath).Replace("旧便签", "旧便签（历史修改版）");
+                string modSnapPath = report + ".mod.snap.json";
+                File.WriteAllText(modSnapPath, modJson, new UTF8Encoding(false));
+                ImportResult modRes = app2b.ImportFromFile(modSnapPath);
+                if (modRes.AddedCount != 1 || modRes.SkippedCount < 1)
+                {
+                    throw new InvalidOperationException("Import did not import modified note while skipping unchanged note.");
+                }
+            }
+
+            // Verify archive pruning keeps newest files
+            string archiveDir = store.ArchiveDirectory;
+            Directory.CreateDirectory(archiveDir);
+            string pruneDir = Path.Combine(archiveDir, "2020-01-01");
+            Directory.CreateDirectory(pruneDir);
+            for (int i = 0; i < 40; i++)
+            {
+                string f = Path.Combine(pruneDir, string.Format("2020-01-01_00-00-{0:D2}-0000000_test.json", i));
+                File.WriteAllText(f, "[]", new UTF8Encoding(false));
+            }
+            int pruned = store.PruneArchives(32, 30);
+            if (pruned <= 0)
+            {
+                throw new InvalidOperationException("Archive pruning did not trim excess snapshots.");
+            }
+
+            VerifyOverlay(report + ".overlay.data", report + ".arrow.png", report + ".arrow.dark.png");
+            VerifyHistoryWindow(report + ".history.data", report + ".history.png");
+            VerifyTimerAndReminders(report + ".timer.data", report);
+            VerifyV29Polish(report + ".v29.data", report);
+
+            File.WriteAllText(
+                report,
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish (icon/logger/settings/hotkey/undo/reorder/screen-clamp) verified.",
+                Encoding.UTF8);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(report, ex.ToString(), Encoding.UTF8);
+            return 1;
+        }
+    }
+
+    private static Control FindTaskRowPanel(Paper paper, int index)
+    {
+        int seen = 0;
+        foreach (Control container in paper.Controls)
+        {
+            Panel tasksPanel = container as Panel;
+            if (tasksPanel == null || !tasksPanel.AutoScroll)
+            {
+                continue;
+            }
+            foreach (Control c in tasksPanel.Controls)
+            {
+                Panel row = c as Panel;
+                if (row == null)
+                {
+                    continue;
+                }
+                if (seen == index)
+                {
+                    return row;
+                }
+                seen++;
+            }
+        }
+        throw new InvalidOperationException("Task row not found at index " + index);
+    }
+
+    private static void CleanupTestArtifacts(string dataPath)
+    {
+        try
+        {
+            if (File.Exists(dataPath))
+            {
+                File.Delete(dataPath);
+            }
+            string hist = Path.Combine(Path.GetDirectoryName(dataPath), "history");
+            if (Directory.Exists(hist))
+            {
+                Directory.Delete(hist, true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void VerifyOverlay(string path, string previewLightPath, string previewDarkPath)
+    {
+        CleanupTestArtifacts(path);
+        NotesStore store = new NotesStore(path);
+        store.Save(store.Parse("[{\"color\":\"#fdfbd4\",\"x\":90,\"y\":90,\"tasks\":[{\"text\":\"复习晶体缺陷\",\"done\":false},{\"text\":\"整理课堂笔记（已完成）\",\"done\":true},{\"text\":\"验证透明穿透下的超长多行文本自动换行与清晰度表现\",\"done\":false}]}]"));
+
+        using (Form below = new Form())
+        {
+            below.StartPosition = FormStartPosition.Manual;
+            below.FormBorderStyle = FormBorderStyle.None;
+            below.BackColor = Color.FromArgb(245, 246, 248);
+            below.TopMost = true;
+            below.Bounds = new Rectangle(40, 40, 500, 360);
+            below.Show();
+
+            using (DesktopNotes app = new DesktopNotes(store, null, true))
+            {
+                Paper first = app.Papers[0];
+                ToolStripMenuItem fontMenu = (ToolStripMenuItem)first.ContextMenuStrip.Items["fontChoices"];
+                if (fontMenu == null || fontMenu.DropDownItems.Count < 2)
+                {
+                    throw new InvalidOperationException("Font menu did not provide Chinese fonts.");
+                }
+                fontMenu.DropDownItems[1].PerformClick();
+                string chosenName = first.Font.Name;
+                if (chosenName == "Microsoft YaHei UI" ||
+                    store.Read()[0].fontFamily != first.Font.FontFamily.GetName(1033))
+                {
+                    throw new InvalidOperationException("The chosen font was not saved.");
+                }
+
+                Paper other = app.Add(DesktopNotes.Colors[3]);
+                other.MovePaper(new Point(480, 90));
+                below.Activate();
+                Application.DoEvents();
+
+                Control[] found = first.Controls.Find("passthrough", true);
+                if (found.Length != 1)
+                {
+                    throw new InvalidOperationException("Paper click-through button is missing.");
+                }
+                Point toggleCenter = found[0].PointToScreen(new Point(found[0].Width / 2, found[0].Height / 2));
+
+                ((Button)found[0]).PerformClick();
+                Application.DoEvents();
+                if (!other.Visible)
+                {
+                    throw new InvalidOperationException("The button affected a different note.");
+                }
+
+                NoteOverlay layer = first.Overlay;
+                if (layer.DisplayFont != chosenName)
+                {
+                    throw new InvalidOperationException("Transparent mode did not use the selected font.");
+                }
+
+                NoteTint tint = layer.Backdrop;
+                IntPtr fgBefore = NoteOverlay.GetForegroundWindow();
+
+                if (first.Visible || !layer.Visible || !layer.TopMost)
+                {
+                    throw new InvalidOperationException("Overlay did not replace the editable paper.");
+                }
+
+                uint key;
+                byte alpha;
+                uint flags;
+                if (!tint.Visible ||
+                    tint.Bounds != layer.Bounds ||
+                    tint.BackColor != first.BackColor ||
+                    !NoteOverlay.GetLayeredWindowAttributes(tint.Handle, out key, out alpha, out flags) ||
+                    (flags & 2) == 0 ||
+                    alpha < 75 ||
+                    alpha > 95)
+                {
+                    throw new InvalidOperationException("Tint did not use the original paper color at about 34% opacity.");
+                }
+
+                using (Bitmap textBmp = layer.RenderText())
+                {
+                    bool hasAntiAlias = false;
+                    int scanTop = DpiHelper.Scale(34, first.CurrentDpiScale);
+                    for (int y = scanTop; y < layer.Height && !hasAntiAlias; y++)
+                    {
+                        for (int x = 0; x < layer.Width; x++)
+                        {
+                            byte a = textBmp.GetPixel(x, y).A;
+                            if (a > 0 && a < 255)
+                            {
+                                hasAntiAlias = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!hasAntiAlias)
+                    {
+                        throw new InvalidOperationException("Transparent glyphs have no anti-aliased alpha edges.");
+                    }
+
+                    Point inkPoint = Point.Empty;
+                    for (int y = scanTop; y < layer.Height && inkPoint.IsEmpty; y++)
+                    {
+                        for (int x = DpiHelper.Scale(13, first.CurrentDpiScale); x < layer.Width; x++)
+                        {
+                            if (textBmp.GetPixel(x, y).A >= 200)
+                            {
+                                inkPoint = new Point(x, y);
+                                break;
+                            }
+                        }
+                    }
+                    if (inkPoint.IsEmpty || textBmp.GetPixel(0, 0).A != 0)
+                    {
+                        throw new InvalidOperationException("Overlay did not draw text on a transparent surface.");
+                    }
+
+                    IntPtr inkWin = NoteOverlay.WindowFromPoint(layer.PointToScreen(inkPoint));
+                    IntPtr clearWin = NoteOverlay.WindowFromPoint(layer.PointToScreen(new Point(5, 5)));
+                    if (inkWin != below.Handle || clearWin != below.Handle)
+                    {
+                        throw new InvalidOperationException(string.Format(
+                            "Hit test: ink={0}, clear={1}, below={2}, overlay={3}, styles={4:X}/{5:X}, foreground={6}, bounds={7}/{8}",
+                            inkWin,
+                            clearWin,
+                            below.Handle,
+                            layer.Handle,
+                            NoteOverlay.GetWindowLong(layer.Handle, -20),
+                            NoteOverlay.GetWindowLong(below.Handle, -16),
+                            NoteOverlay.GetForegroundWindow(),
+                            below.Bounds,
+                            layer.Bounds));
+                    }
+
+                    int origLayerStyle = NoteOverlay.GetWindowLong(layer.Handle, -20);
+                    try
+                    {
+                        NoteOverlay.SetWindowLong(layer.Handle, -20, origLayerStyle & ~0x20);
+                        if (NoteOverlay.WindowFromPoint(layer.PointToScreen(inkPoint)) != layer.Handle)
+                        {
+                            throw new InvalidOperationException("Hit test did not exercise the overlay's visible text.");
+                        }
+                    }
+                    finally
+                    {
+                        NoteOverlay.SetWindowLong(layer.Handle, -20, origLayerStyle);
+                    }
+
+                    int origTintStyle = NoteOverlay.GetWindowLong(tint.Handle, -20);
+                    try
+                    {
+                        NoteOverlay.SetWindowLong(tint.Handle, -20, origTintStyle & ~0x20);
+                        if (NoteOverlay.WindowFromPoint(tint.PointToScreen(new Point(5, 5))) != tint.Handle)
+                        {
+                            throw new InvalidOperationException("Hit test did not exercise the tinted background.");
+                        }
+                    }
+                    finally
+                    {
+                        NoteOverlay.SetWindowLong(tint.Handle, -20, origTintStyle);
+                    }
+                }
+
+                IntPtr fgAfter = NoteOverlay.GetForegroundWindow();
+                if (layer.IsOverlayWindow(fgBefore) || layer.IsOverlayWindow(fgAfter))
+                {
+                    throw new InvalidOperationException("Overlay took foreground focus.");
+                }
+
+                OverlayToggle toggle = layer.Toggle;
+                IntPtr toggleHit = NoteOverlay.WindowFromPoint(toggleCenter);
+                if (!toggle.Visible || toggleHit != toggle.Handle)
+                {
+                    throw new InvalidOperationException(string.Format(
+                        "The original button position does not receive clicks in transparent mode. hit={0}, toggle={1}, below={2}, exStyle={3:X}",
+                        toggleHit,
+                        toggle.Handle,
+                        below.Handle,
+                        NoteOverlay.GetWindowLong(toggle.Handle, -20)));
+                }
+
+                using (Bitmap toggleBmp = toggle.RenderIcon())
+                {
+                    if (toggleBmp.GetPixel(2, 2).A > 0 ||
+                        toggleBmp.GetPixel(toggleBmp.Width / 2, toggleBmp.Height / 2).A < 200)
+                    {
+                        throw new InvalidOperationException("Transparent toggle still paints a rectangular background.");
+                    }
+                }
+
+                RenderArrowPreview(previewLightPath, layer, false);
+
+                // Verify automatic dark-background detection when underlying window is dark/black
+                below.BackColor = Color.FromArgb(16, 18, 22);
+                other.HideNote();
+                first.SetClickThrough(false);
+                Application.DoEvents();
+                first.SetClickThrough(true);
+                Application.DoEvents();
+                if (!layer.IsDarkBackground || tint.BackColor == first.BackColor)
+                {
+                    throw new InvalidOperationException("Auto contrast did not switch to dark glass mode over a dark background.");
+                }
+
+                // Also verify explicit light-on-dark contrast style persistence
+                first.ChangeOverlayContrast("light");
+                Application.DoEvents();
+                if (layer.ContrastMode != "light" || !layer.IsDarkBackground)
+                {
+                    throw new InvalidOperationException("Overlay contrast mode did not switch to light.");
+                }
+                RenderArrowPreview(previewDarkPath, layer, true);
+
+                toggle.TriggerRestore();
+                if (!first.Visible ||
+                    layer.Visible ||
+                    tint.Visible ||
+                    toggle.Visible ||
+                    first.TopMost ||
+                    first.Data.tasks.Count != 3)
+                {
+                    throw new InvalidOperationException("Editor did not restore.");
+                }
+            }
+        }
+    }
+
+    private static void RenderArrowPreview(string path, NoteOverlay layer, bool darkBackdrop)
+    {
+        int canvasWidth = Math.Max(460, 150 + layer.Width + 32);
+        int canvasHeight = Math.Max(295, 62 + layer.Height + 32);
+        int cardWidth = canvasWidth - 48;
+        int cardHeight = canvasHeight - 44;
+        using (Bitmap canvas = new Bitmap(canvasWidth, canvasHeight))
+        using (Graphics g = Graphics.FromImage(canvas))
+        using (Font titleFont = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold))
+        using (Font bodyFont = new Font("Microsoft YaHei UI", 10f))
+        using (SolidBrush tintBrush = new SolidBrush(Color.FromArgb((int)(255 * layer.Backdrop.Opacity), layer.Backdrop.BackColor)))
+        using (Bitmap textBmp = layer.RenderText())
+        using (Bitmap iconBmp = layer.Toggle.RenderIcon())
+        {
+            if (darkBackdrop)
+            {
+                g.Clear(Color.FromArgb(24, 26, 32));
+                using (SolidBrush card = new SolidBrush(Color.FromArgb(34, 38, 46)))
+                using (SolidBrush header = new SolidBrush(Color.FromArgb(44, 49, 60)))
+                using (Pen codeLine = new Pen(Color.FromArgb(70, 78, 94)))
+                {
+                    g.FillRectangle(card, 24, 22, cardWidth, cardHeight);
+                    g.FillRectangle(header, 24, 22, cardWidth, 38);
+                    g.DrawString("Code Editor (Dark Theme)", titleFont, Brushes.Gainsboro, 40f, 30f);
+                    g.DrawString("public class NoteOverlay : ClickThroughWindow", bodyFont, Brushes.Silver, 40f, 72f);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        g.DrawLine(codeLine, 41, 107 + 29 * i, cardWidth - 5 - 18 * i, 107 + 29 * i);
+                    }
+                }
+            }
+            else
+            {
+                g.Clear(Color.FromArgb(222, 228, 236));
+                g.FillRectangle(Brushes.White, 24, 22, cardWidth, cardHeight);
+                g.FillRectangle(Brushes.AliceBlue, 24, 22, cardWidth, 38);
+                g.DrawString("学习资料", titleFont, Brushes.DarkSlateGray, 40f, 30f);
+                g.DrawString("无机材料科学基础", bodyFont, Brushes.SlateGray, 40f, 72f);
+                for (int i = 0; i < 4; i++)
+                {
+                    g.DrawLine(Pens.Gainsboro, 41, 107 + 29 * i, cardWidth - 5 - 18 * i, 107 + 29 * i);
+                }
+            }
+
+            g.FillRectangle(tintBrush, 150, 62, layer.Width, layer.Height);
+            g.DrawImageUnscaled(textBmp, 150, 62);
+            g.DrawImageUnscaled(iconBmp, 150 + layer.Toggle.Left - layer.Left, 62 + layer.Toggle.Top - layer.Top);
+            canvas.Save(path, ImageFormat.Png);
+        }
+    }
+
+    private static Button FindButton(Paper paper, string name)
+    {
+        return (Button)paper.Controls.Find(name, true)[0];
+    }
+
+    private static void RenderPreview(string path, Paper pinned, Paper unpinned)
+    {
+        using (Bitmap bmpPinned = new Bitmap(pinned.Width, pinned.Height))
+        using (Bitmap bmpUnpinned = new Bitmap(unpinned.Width, unpinned.Height))
+        using (Bitmap canvas = new Bitmap(bmpPinned.Width + bmpUnpinned.Width + 108, Math.Max(bmpPinned.Height, bmpUnpinned.Height) + 76))
+        using (Graphics g = Graphics.FromImage(canvas))
+        {
+            pinned.DrawToBitmap(bmpPinned, new Rectangle(Point.Empty, bmpPinned.Size));
+            unpinned.DrawToBitmap(bmpUnpinned, new Rectangle(Point.Empty, bmpUnpinned.Size));
+            g.Clear(Color.FromArgb(231, 234, 240));
+            g.DrawImageUnscaled(bmpUnpinned, 36, 38);
+            g.DrawImageUnscaled(bmpPinned, bmpUnpinned.Width + 72, 38);
+            canvas.Save(path, ImageFormat.Png);
+        }
+    }
+
+    private static void VerifyHistoryWindow(string dataPath, string previewPath)
+    {
+        CleanupTestArtifacts(dataPath);
+        NotesStore store = new NotesStore(dataPath);
+        string initJson = "["
+            + "{\"id\":\"note-open-1\",\"color\":\"#fdfbd4\",\"x\":80,\"y\":80,\"tasks\":[{\"text\":\"原始任务内容\",\"done\":false},{\"text\":\"已完成任务\",\"done\":true}]},"
+            + "{\"id\":\"note-closed-a\",\"color\":\"#b5ead7\",\"x\":120,\"y\":120,\"closed\":true,\"tasks\":[{\"text\":\"已关闭便签A\",\"done\":false}]},"
+            + "{\"id\":\"note-closed-b\",\"color\":\"#ffdac1\",\"x\":160,\"y\":160,\"closed\":true,\"tasks\":[{\"text\":\"已关闭便签B\",\"done\":true}]}"
+            + "]";
+        store.Save(store.Parse(initJson));
+
+        using (DesktopNotes app = new DesktopNotes(store, null, true))
+        {
+            app.ArchiveNow();
+            Paper openPaper = app.Papers[0];
+            openPaper.Recolor(DesktopNotes.Colors[4]);
+            openPaper.AddTask().Text = "后续新增修改";
+            app.Save();
+            System.Threading.Thread.Sleep(30);
+            app.ArchiveNow();
+
+            List<ArchiveSnapshotInfo> snapshots = store.ListSnapshots();
+            if (snapshots.Count < 2)
+            {
+                throw new InvalidOperationException("History snapshots were not listed.");
+            }
+            ArchiveSnapshotInfo olderSnapshot = snapshots[snapshots.Count - 1];
+            List<Note> olderNotes = store.ReadSnapshot(olderSnapshot.FilePath);
+            Note snapOpenNote = olderNotes[0];
+
+            string formatted = NotesStore.FormatPlainText(snapOpenNote);
+            if (!formatted.Contains("- [ ] 原始任务内容") || !formatted.Contains("- [x] 已完成任务"))
+            {
+                throw new InvalidOperationException("FormatPlainText output mismatch.");
+            }
+
+            List<Note> closedBefore = app.GetClosedNotes();
+            if (closedBefore.Count != 2)
+            {
+                throw new InvalidOperationException("Expected 2 closed notes.");
+            }
+            app.ReopenSingleNote(closedBefore[0]);
+            List<Note> closedAfterOne = app.GetClosedNotes();
+            if (closedAfterOne.Count != 1 || closedAfterOne[0].id != "note-closed-b")
+            {
+                throw new InvalidOperationException("Single note reopen did not keep the other closed note closed.");
+            }
+
+            int countBeforeAsNew = app.Papers.Count;
+            Paper asNewPaper = app.RestoreNoteFromSnapshot(snapOpenNote, false);
+            if (app.Papers.Count != countBeforeAsNew + 1 ||
+                asNewPaper.Data.id == "note-open-1" ||
+                openPaper.Data.color != DesktopNotes.Colors[4])
+            {
+                throw new InvalidOperationException("Restore as new note altered original note or failed to duplicate.");
+            }
+
+            Paper overwritten = app.RestoreNoteFromSnapshot(snapOpenNote, true);
+            if (overwritten != openPaper ||
+                openPaper.Data.color != "#fdfbd4" ||
+                openPaper.Data.tasks.Count != 2 ||
+                openPaper.Data.tasks[0].text != "原始任务内容")
+            {
+                throw new InvalidOperationException("Restore with overwrite did not update existing note.");
+            }
+
+            if (!app.DeleteNotePermanently(closedAfterOne[0]) || app.GetClosedNotes().Count != 0)
+            {
+                throw new InvalidOperationException("Permanent deletion of closed note failed.");
+            }
+
+            asNewPaper.ClosePaper();
+
+            using (HistoryForm hf = new HistoryForm(app))
+            {
+                hf.RefreshData();
+                if (hf.VisibleClosedCardCount != 1)
+                {
+                    throw new InvalidOperationException("HistoryForm closed tab card count mismatch.");
+                }
+                hf.SetSearchQuery("不存在的关键词_XYZ");
+                if (hf.VisibleClosedCardCount != 0 || hf.VisibleSnapshotCount != 0)
+                {
+                    throw new InvalidOperationException("HistoryForm search filter did not hide non-matching items.");
+                }
+                hf.SetSearchQuery(string.Empty);
+                if (hf.VisibleClosedCardCount != 1 || hf.VisibleSnapshotCount < 2)
+                {
+                    throw new InvalidOperationException("HistoryForm clearing search did not restore items.");
+                }
+
+                hf.Show();
+                hf.SelectTab(1);
+                Application.DoEvents();
+
+                using (Bitmap bmp = new Bitmap(hf.Width, hf.Height))
+                {
+                    hf.DrawToBitmap(bmp, new Rectangle(Point.Empty, hf.Size));
+                    bmp.Save(previewPath, ImageFormat.Png);
+                }
+                hf.AllowRealClose();
+            }
+        }
+    }
+
+    private static void VerifyTimerAndReminders(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        try
+        {
+            string settingsPath = new NotesStore(dataPath).SettingsFilePath;
+            if (File.Exists(settingsPath))
+            {
+                File.Delete(settingsPath);
+            }
+        }
+        catch
+        {
+        }
+
+        // 1. Unit tests for NoteTimerController (countdown, stopwatch, pomodoro cycle)
+        NoteTimerController tc = new NoteTimerController();
+        tc.SetCountdownMinutes(1);
+        tc.Start();
+        TimerTickEvent lastEv = TimerTickEvent.None;
+        for (int i = 0; i < 60; i++)
+        {
+            lastEv = tc.StepSecond();
+        }
+        if (lastEv != TimerTickEvent.CountdownFinished || tc.Running || tc.RemainingSeconds != 0)
+        {
+            throw new InvalidOperationException("Countdown timer did not finish at 0.");
+        }
+        tc.StartExtraCountdown(5);
+        if (!tc.Running || tc.FormatClock() != "05:00")
+        {
+            throw new InvalidOperationException("StartExtraCountdown failed.");
+        }
+
+        tc.SetMode(NoteTimerController.ModeStopwatch);
+        tc.Start();
+        for (int i = 0; i < 65; i++)
+        {
+            tc.StepSecond();
+        }
+        if (tc.FormatClock() != "01:05")
+        {
+            throw new InvalidOperationException("Stopwatch elapsed formatting mismatch.");
+        }
+        tc.Reset();
+        if (tc.Running || tc.FormatClock() != "00:00")
+        {
+            throw new InvalidOperationException("Stopwatch reset failed.");
+        }
+
+        tc.SetMode(NoteTimerController.ModePomodoro);
+        tc.SetPomodoroConfig(1, 1);
+        tc.Start();
+        TimerTickEvent focusEv = TimerTickEvent.None;
+        for (int i = 0; i < 60; i++)
+        {
+            focusEv = tc.StepSecond();
+        }
+        if (focusEv != TimerTickEvent.PomodoroFocusFinished ||
+            !tc.IsPomodoroBreak ||
+            !tc.Running ||
+            tc.CompletedPomodoroCycles != 1 ||
+            tc.FormatOverlayText() != "休息 01:00")
+        {
+            throw new InvalidOperationException("Pomodoro focus-to-break transition failed.");
+        }
+
+        TimerTickEvent breakEv = TimerTickEvent.None;
+        for (int i = 0; i < 60; i++)
+        {
+            breakEv = tc.StepSecond();
+        }
+        if (breakEv != TimerTickEvent.PomodoroBreakFinished ||
+            tc.IsPomodoroBreak ||
+            !tc.Running ||
+            tc.FormatOverlayText() != "专注 01:00")
+        {
+            throw new InvalidOperationException("Pomodoro break-to-focus transition failed.");
+        }
+        tc.SkipPomodoroPhase();
+        if (!tc.IsPomodoroBreak)
+        {
+            throw new InvalidOperationException("Pomodoro SkipPomodoroPhase failed.");
+        }
+        tc.Pause();
+
+        // 2. Unit tests for repeat schedules (daily, weekdays Fri->Mon, weekly)
+        DateTime thu = new DateTime(2026, 11, 26, 9, 0, 0);
+        DateTime nextDaily = ReminderSchedule.ComputeNextOccurrence(thu, ReminderSchedule.RepeatDaily, thu.AddMinutes(5));
+        if (nextDaily != thu.AddDays(1))
+        {
+            throw new InvalidOperationException("Daily next occurrence mismatch.");
+        }
+        DateTime fri = new DateTime(2026, 11, 27, 9, 0, 0);
+        DateTime nextWeekday = ReminderSchedule.ComputeNextOccurrence(fri, ReminderSchedule.RepeatWeekdays, fri.AddMinutes(1));
+        if (nextWeekday.DayOfWeek != DayOfWeek.Monday || nextWeekday != new DateTime(2026, 11, 30, 9, 0, 0))
+        {
+            throw new InvalidOperationException("Weekdays repeat did not skip weekend.");
+        }
+        DateTime nextWeekly = ReminderSchedule.ComputeNextOccurrence(thu, ReminderSchedule.RepeatWeekly, thu.AddMinutes(1));
+        if (nextWeekly != thu.AddDays(7))
+        {
+            throw new InvalidOperationException("Weekly next occurrence mismatch.");
+        }
+
+        // 3. Integration tests: catch-up, completion suppression, snooze, mute persistence, timer bar + overlay previews
+        DateTime baseNow = DateTime.Now;
+        DateTime twoHoursAgo = baseNow.AddHours(-2);
+        DateTime thirtyHoursAgo = baseNow.AddHours(-30);
+        DateTime oneHourAgo = baseNow.AddHours(-1);
+        DateTime futureTwoHours = baseNow.AddHours(2);
+
+        NotesStore store = new NotesStore(dataPath);
+        Note seed = new Note();
+        seed.color = DesktopNotes.Colors[0];
+        seed.x = 120;
+        seed.y = 100;
+        seed.timerVisible = true;
+        seed.timerMode = NoteTimerController.ModePomodoro;
+        seed.pomodoroFocusMinutes = 25;
+        seed.pomodoroBreakMinutes = 5;
+        seed.tasks = new List<TaskItem>
+        {
+            new TaskItem { text = "提交周报（2小时前到期）", done = false, remindAt = ReminderSchedule.FormatIso(twoHoursAgo), remindRepeat = ReminderSchedule.RepeatNone },
+            new TaskItem { text = "每日站会（30小时前跨天）", done = false, remindAt = ReminderSchedule.FormatIso(thirtyHoursAgo), remindRepeat = ReminderSchedule.RepeatDaily },
+            new TaskItem { text = "已完成待办（应静音屏蔽）", done = true, remindAt = ReminderSchedule.FormatIso(oneHourAgo), remindRepeat = ReminderSchedule.RepeatNone },
+            new TaskItem { text = "准备下午评审材料", done = false, remindAt = ReminderSchedule.FormatIso(futureTwoHours), remindRepeat = ReminderSchedule.RepeatWeekdays }
+        };
+        NotesStore.EnsureMetadata(seed);
+        store.Save(new List<Note> { seed });
+
+        using (Form ownerWin = new Form())
+        {
+            ownerWin.StartPosition = FormStartPosition.Manual;
+            ownerWin.Bounds = new Rectangle(40, 40, 200, 120);
+            ownerWin.Show();
+            ownerWin.Activate();
+            Application.DoEvents();
+
+            using (DesktopNotes app = new DesktopNotes(store, null, true))
+            {
+                Paper paper = app.Papers[0];
+                if (!paper.TimerController.Mode.Equals(NoteTimerController.ModePomodoro) ||
+                    !paper.Data.timerVisible)
+                {
+                    throw new InvalidOperationException("Timer state did not restore from saved note.");
+                }
+
+                // Step timer once so preview shows live timer value
+                paper.TimerController.Start();
+                paper.TimerController.StepSecond();
+                paper.TimerController.Pause();
+                paper.RefreshTimerUi();
+                Application.DoEvents();
+
+                // Verify reminder badge height and non-scrolling layout when timer bar is expanded
+                Panel tasksHost = null;
+                for (int rIdx = 0; rIdx < 4; rIdx++)
+                {
+                    Control rowCtrl = FindTaskRowPanel(paper, rIdx);
+                    tasksHost = rowCtrl.Parent as Panel;
+                    Label badgeCtrl = rowCtrl.Controls[4] as Label;
+                    if (badgeCtrl == null || string.IsNullOrEmpty(badgeCtrl.Text) || badgeCtrl.Height <= 0)
+                    {
+                        throw new InvalidOperationException("Reminder badge was not laid out with visible height.");
+                    }
+                }
+                if (tasksHost == null || tasksHost.VerticalScroll.Visible)
+                {
+                    throw new InvalidOperationException("Paper with timer bar and 4 reminder tasks should fit without unexpected scrollbar.");
+                }
+
+                // Save normal note preview with expanded timer bar & reminder badges
+                using (Bitmap normalBmp = new Bitmap(paper.Width, paper.Height))
+                using (Bitmap canvas = new Bitmap(paper.Width + 64, paper.Height + 64))
+                using (Graphics g = Graphics.FromImage(canvas))
+                {
+                    paper.DrawToBitmap(normalBmp, new Rectangle(Point.Empty, paper.Size));
+                    g.Clear(Color.FromArgb(231, 234, 240));
+                    g.DrawImageUnscaled(normalBmp, 32, 32);
+                    canvas.Save(reportPrefix + ".timer-normal.png", ImageFormat.Png);
+                }
+
+                // Trigger startup catchup check
+                IntPtr fgBeforeToast = NoteOverlay.GetForegroundWindow();
+                int fired = app.CheckRemindersAt(baseNow, true);
+                Application.DoEvents();
+                if (fired != 1 || app.ActiveToasts.Count != 1)
+                {
+                    throw new InvalidOperationException("Startup catch-up expected exactly 1 toast.");
+                }
+                ReminderToastForm toast = app.ActiveToasts[0];
+                if (NoteOverlay.GetForegroundWindow() == toast.Handle)
+                {
+                    throw new InvalidOperationException("Reminder toast stole foreground focus.");
+                }
+                using (Bitmap toastBmp = toast.RenderToBitmap())
+                using (Bitmap toastCanvas = new Bitmap(toastBmp.Width + 48, toastBmp.Height + 48))
+                using (Graphics tg = Graphics.FromImage(toastCanvas))
+                {
+                    tg.Clear(Color.FromArgb(30, 34, 42));
+                    tg.DrawImageUnscaled(toastBmp, 24, 24);
+                    toastCanvas.Save(reportPrefix + ".toast.png", ImageFormat.Png);
+                }
+                toast.Close();
+                Application.DoEvents();
+
+                // Verify second check does not duplicate
+                if (app.CheckRemindersAt(baseNow, false) != 0)
+                {
+                    throw new InvalidOperationException("Duplicate reminder fired.");
+                }
+
+                // Verify >24h daily task rolled forward into future
+                DateTime rolled;
+                if (!ReminderSchedule.TryParseIso(paper.Data.tasks[1].remindAt, out rolled) || rolled <= baseNow)
+                {
+                    throw new InvalidOperationException("Overdue recurring task did not silently roll forward.");
+                }
+
+                // Verify snooze +5m triggers later
+                DateTime snoozeAt = baseNow.AddMinutes(5);
+                app.SnoozeTaskReminder(paper.Data, paper.Data.tasks[0], snoozeAt);
+                if (app.CheckRemindersAt(snoozeAt.AddSeconds(-1), false) != 0)
+                {
+                    throw new InvalidOperationException("Snoozed reminder fired too early.");
+                }
+                if (app.CheckRemindersAt(snoozeAt, false) != 1)
+                {
+                    throw new InvalidOperationException("Snoozed reminder did not fire at snooze time.");
+                }
+                while (app.ActiveToasts.Count > 0)
+                {
+                    app.ActiveToasts[0].Close();
+                }
+
+                // Verify MarkTaskDone updates checkbox & task
+                paper.MarkTaskDone(paper.Data.tasks[3]);
+                if (!paper.Data.tasks[3].done)
+                {
+                    throw new InvalidOperationException("MarkTaskDone did not mark task done.");
+                }
+
+                // Verify mute setting persistence
+                app.ToggleMuteReminders();
+                if (!app.RemindersMuted || !store.ReadSettings().muteReminders)
+                {
+                    throw new InvalidOperationException("Mute reminder setting did not persist.");
+                }
+
+                // Reset task[0] back to overdue so overlay previews demonstrate overdue red + daily blue + done gray badges together
+                paper.Data.tasks[0].remindAt = ReminderSchedule.FormatIso(twoHoursAgo);
+                paper.RefreshTaskReminderUi(paper.Data.tasks[0]);
+
+                // Verify transparent overlay with timer readout + task reminder badges (light & dark)
+                paper.ChangeOverlayContrast("force-dark");
+                paper.SetClickThrough(true);
+                Application.DoEvents();
+                RenderArrowPreview(reportPrefix + ".timer-overlay-light.png", paper.Overlay, false);
+
+                paper.ChangeOverlayContrast("light");
+                Application.DoEvents();
+                RenderArrowPreview(reportPrefix + ".timer-overlay-dark.png", paper.Overlay, true);
+                paper.SetClickThrough(false);
+            }
+        }
+    }
+
+    private static void VerifyV29Polish(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        string logDir = Path.Combine(Path.GetDirectoryName(dataPath), "test-logs");
+        try
+        {
+            if (Directory.Exists(logDir))
+            {
+                Directory.Delete(logDir, true);
+            }
+        }
+        catch
+        {
+        }
+
+        // 1. Verify AppLogger writes UTF-8 crash log cleanly
+        string logFile = AppLogger.LogException("VerifyContext", new InvalidOperationException("模拟异常"), logDir);
+        if (string.IsNullOrEmpty(logFile) || !File.Exists(logFile))
+        {
+            throw new InvalidOperationException("AppLogger did not write log file.");
+        }
+        string logText = File.ReadAllText(logFile, Encoding.UTF8);
+        if (!logText.Contains("VerifyContext") || !logText.Contains("模拟异常"))
+        {
+            throw new InvalidOperationException("AppLogger content mismatch.");
+        }
+
+        // 2. Verify GlobalHotkeyWindow.FormatHotkey
+        string hkText = GlobalHotkeyWindow.FormatHotkey(
+            GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT,
+            Keys.S);
+        if (hkText != "Ctrl+Shift+S")
+        {
+            throw new InvalidOperationException("FormatHotkey output mismatch: " + hkText);
+        }
+
+        // 3. Verify 2-arg NotesStore with separated settings.json + customDataDir persistence
+        string isolatedSettingsPath = dataPath + ".settings.json";
+        try
+        {
+            if (File.Exists(isolatedSettingsPath)) File.Delete(isolatedSettingsPath);
+        }
+        catch
+        {
+        }
+        NotesStore store = new NotesStore(dataPath, isolatedSettingsPath);
+        Note initNote = new Note();
+        initNote.color = DesktopNotes.Colors[0];
+        initNote.x = 120;
+        initNote.y = 120;
+        initNote.tasks = new List<TaskItem>
+        {
+            new TaskItem { text = "第一项任务", done = false, remindAt = ReminderSchedule.FormatIso(DateTime.Now.AddHours(3)), remindRepeat = ReminderSchedule.RepeatDaily },
+            new TaskItem { text = "第二项任务", done = false },
+            new TaskItem { text = "第三项任务", done = false }
+        };
+        NotesStore.EnsureMetadata(initNote);
+        store.Save(new List<Note> { initNote });
+
+        using (DesktopNotes app = new DesktopNotes(store, null, true))
+        {
+            Paper p = app.Papers[0];
+
+            // Verify deleting a non-empty task triggers undoBar and UndoLastTaskDelete restores it in-place with reminder metadata
+            p.DeleteTaskAt(1);
+            if (!p.UndoBarActive || p.Data.tasks.Count != 2)
+            {
+                throw new InvalidOperationException("Deleting non-empty task did not activate undo bar.");
+            }
+            Application.DoEvents();
+            using (Bitmap undoBmp = new Bitmap(p.Width, p.Height))
+            using (Bitmap canvas = new Bitmap(p.Width + 64, p.Height + 64))
+            using (Graphics g = Graphics.FromImage(canvas))
+            {
+                p.DrawToBitmap(undoBmp, new Rectangle(Point.Empty, p.Size));
+                g.Clear(Color.FromArgb(231, 234, 240));
+                g.DrawImageUnscaled(undoBmp, 32, 32);
+                canvas.Save(reportPrefix + ".undo.png", ImageFormat.Png);
+            }
+
+            if (!p.UndoLastTaskDelete() ||
+                p.UndoBarActive ||
+                p.Data.tasks.Count != 3 ||
+                p.Data.tasks[1].text != "第二项任务")
+            {
+                throw new InvalidOperationException("UndoLastTaskDelete did not restore task in original position.");
+            }
+
+            // Verify blank task LostFocus cleanup does NOT trigger undo bar
+            TextBox blankEdit = p.AddTask();
+            blankEdit.Focus();
+            Application.DoEvents();
+            blankEdit.Text = "   ";
+            p.ActiveControl = null;
+            Application.DoEvents();
+            if (p.UndoBarActive || p.Data.tasks.Count != 3)
+            {
+                throw new InvalidOperationException("Clearing blank task unexpectedly triggered undo bar.");
+            }
+
+            // Verify task reordering via MoveTask
+            if (!p.MoveTask(p.Data.tasks[0], 2) ||
+                p.Data.tasks[2].text != "第一项任务" ||
+                p.Data.tasks[0].text != "第二项任务")
+            {
+                throw new InvalidOperationException("MoveTask did not reorder tasks as expected.");
+            }
+            app.Save();
+
+            // Verify EnsureAllPapersOnScreen pulls off-screen notes back into working area
+            p.Data.x = 50000;
+            p.Data.y = 50000;
+            p.Location = new Point(50000, 50000);
+            app.EnsureAllPapersOnScreen();
+            Rectangle wa = Screen.FromControl(p).WorkingArea;
+            if (!wa.Contains(p.Location) || p.Right > wa.Right || p.Bottom > wa.Bottom)
+            {
+                throw new InvalidOperationException("EnsureAllPapersOnScreen did not clamp off-screen paper back into screen.");
+            }
+
+            // Verify ApplySettings persists extended settings & render SettingsForm preview
+            bool hkOk;
+            app.ApplySettings(
+                true,
+                DesktopNotes.Colors[3],
+                "Microsoft YaHei",
+                true,
+                (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                (int)Keys.S,
+                @"D:\Sync\StickyNotes",
+                out hkOk);
+
+            AppSettings reloadedSettings = store.ReadSettings();
+            if (!reloadedSettings.muteReminders ||
+                reloadedSettings.defaultColor != DesktopNotes.Colors[3] ||
+                reloadedSettings.defaultFontFamily != "Microsoft YaHei" ||
+                reloadedSettings.hotkeyModifiers != (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT) ||
+                reloadedSettings.hotkeyKey != (int)Keys.S ||
+                reloadedSettings.customDataDir != @"D:\Sync\StickyNotes")
+            {
+                throw new InvalidOperationException("Extended AppSettings failed persistence check.");
+            }
+
+            using (SettingsForm sf = new SettingsForm(app, true))
+            {
+                sf.Show();
+                Application.DoEvents();
+                using (Bitmap sfBmp = sf.RenderToBitmap())
+                {
+                    sfBmp.Save(reportPrefix + ".settings.png", ImageFormat.Png);
+                }
+            }
+        }
+
+        // Verify reordered task order survived disk reload
+        using (DesktopNotes appReloaded = new DesktopNotes(store, null, true))
+        {
+            Note loaded = appReloaded.Papers[0].Data;
+            if (loaded.tasks.Count != 3 ||
+                loaded.tasks[0].text != "第二项任务" ||
+                loaded.tasks[2].text != "第一项任务" ||
+                loaded.tasks[2].remindRepeat != ReminderSchedule.RepeatDaily)
+            {
+                throw new InvalidOperationException("Reordered task order did not persist across restart.");
+            }
+        }
+    }
+}

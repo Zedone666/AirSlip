@@ -1,0 +1,1403 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Media;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+public class DesktopNotes : ApplicationContext
+{
+    public static readonly string[] Colors = new string[]
+    {
+        "#fdfbd4",
+        "#ffdac1",
+        "#e2f0cb",
+        "#b5ead7",
+        "#c7ceea",
+        "#f8d9d6"
+    };
+
+    public static readonly string[] ColorNames = new string[]
+    {
+        "浅黄",
+        "杏色",
+        "浅绿",
+        "薄荷",
+        "淡紫",
+        "粉色"
+    };
+
+    private class SnoozedReminder
+    {
+        public Note Note { get; set; }
+        public TaskItem Task { get; set; }
+        public DateTime FireAt { get; set; }
+    }
+
+    private readonly NotesStore store;
+    private readonly List<Note> notes;
+    private readonly List<Paper> papers;
+    private readonly ContextMenuStrip trayMenu;
+    private readonly Icon icon;
+    private readonly NotifyIcon tray;
+    private readonly ToolStripMenuItem overlayToggle;
+    private readonly ToolStripMenuItem muteRemindersItem;
+    private readonly ToolStripMenuItem startupToggleItem;
+    private readonly System.Windows.Forms.Timer archiveTimer;
+    private readonly System.Windows.Forms.Timer saveTimer;
+    private readonly System.Windows.Forms.Timer reminderTimer;
+    private readonly System.Windows.Forms.Timer startupCatchupTimer;
+    private readonly List<ReminderToastForm> activeToasts;
+    private readonly List<SnoozedReminder> snoozedReminders;
+    private readonly bool testingMode;
+    private readonly Control uiInvoker;
+    private readonly RegisteredWaitHandle reopenRegistration;
+    private readonly GlobalHotkeyWindow hotkeyWindow;
+    private readonly EventHandler displaySettingsHandler;
+
+    private AppSettings settings;
+    private HistoryForm historyForm;
+    private SettingsForm settingsForm;
+    private bool overlayMode;
+    private bool savePending;
+    private int lastBadgeRefreshMinute = -1;
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr icon);
+
+    public DesktopNotes(NotesStore store, EventWaitHandle reopen, bool testing)
+    {
+        this.store = store;
+        this.testingMode = testing;
+        this.papers = new List<Paper>();
+        this.trayMenu = new ContextMenuStrip();
+        this.activeToasts = new List<ReminderToastForm>();
+        this.snoozedReminders = new List<SnoozedReminder>();
+        this.settings = store.ReadSettings();
+
+        this.archiveTimer = new System.Windows.Forms.Timer();
+        this.archiveTimer.Interval = 3000;
+        this.archiveTimer.Tick += delegate { ArchiveNow(); };
+
+        this.saveTimer = new System.Windows.Forms.Timer();
+        this.saveTimer.Interval = 400;
+        this.saveTimer.Tick += delegate { Save(); };
+
+        this.reminderTimer = new System.Windows.Forms.Timer();
+        this.reminderTimer.Interval = 1000;
+        this.reminderTimer.Tick += delegate
+        {
+            DateTime now = DateTime.Now;
+            CheckRemindersAt(now, false);
+            int curMin = now.Hour * 60 + now.Minute;
+            if (curMin != lastBadgeRefreshMinute)
+            {
+                lastBadgeRefreshMinute = curMin;
+                RefreshAllPaperBadges();
+            }
+        };
+
+        this.startupCatchupTimer = new System.Windows.Forms.Timer();
+        this.startupCatchupTimer.Interval = 1500;
+        this.startupCatchupTimer.Tick += delegate
+        {
+            startupCatchupTimer.Stop();
+            CheckRemindersAt(DateTime.Now, true);
+        };
+
+        this.notes = store.Read();
+        foreach (Note n in notes)
+        {
+            NotesStore.EnsureMetadata(n);
+        }
+
+        this.icon = LoadApplicationIcon();
+
+        trayMenu.Items.Add("立即归档", null, delegate { ArchiveNow(); });
+        trayMenu.Items.Add("历史便签...", null, delegate { ShowHistoryWindow(); });
+        trayMenu.Items.Add(ColorChoices("新建便签", delegate(string color) { Add(color); }));
+        trayMenu.Items.Add("显示全部", null, delegate { ShowAll(); });
+        trayMenu.Items.Add("隐藏全部", null, delegate
+        {
+            foreach (Paper p in papers)
+            {
+                p.HideNote();
+            }
+        });
+        overlayToggle = (ToolStripMenuItem)trayMenu.Items.Add("全部便签进入透明穿透", null, delegate { ToggleOverlayMode(); });
+        trayMenu.Opening += delegate { RefreshOverlayMenu(); };
+
+        muteRemindersItem = (ToolStripMenuItem)trayMenu.Items.Add("提醒静音", null, delegate { ToggleMuteReminders(); });
+        muteRemindersItem.Checked = settings.muteReminders;
+        trayMenu.Opening += delegate { muteRemindersItem.Checked = settings.muteReminders; };
+
+        ToolStripItem reopenClosed = trayMenu.Items.Add("重新打开已关闭的便签", null, delegate { ReopenClosed(); });
+        trayMenu.Opening += delegate
+        {
+            reopenClosed.Enabled = notes.Exists(delegate(Note n) { return n.closed; });
+        };
+
+        trayMenu.Items.Add("导入旧便签", null, delegate { Import(); });
+        trayMenu.Items.Add(new ToolStripSeparator());
+
+        startupToggleItem = (ToolStripMenuItem)trayMenu.Items.Add("开机自动启动", null, delegate { ToggleStartupFromTray(); });
+        trayMenu.Opening += delegate { startupToggleItem.Checked = !testingMode && StartupManager.IsEnabled(); };
+        trayMenu.Items.Add("设置...", null, delegate { ShowSettingsWindow(); });
+        trayMenu.Items.Add("关于...", null, delegate { ShowAboutDialog(); });
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add("退出", null, delegate { ExitThread(); });
+
+        tray = new NotifyIcon();
+        tray.Text = "桌面便签";
+        tray.Icon = icon;
+        tray.ContextMenuStrip = trayMenu;
+        tray.Visible = !testing;
+        tray.DoubleClick += delegate { ShowAll(); };
+
+        ArchiveNow();
+
+        foreach (Note note in notes)
+        {
+            if (!note.closed)
+            {
+                Open(note);
+            }
+        }
+        if (notes.Count == 0)
+        {
+            Add(settings.defaultColor);
+        }
+
+        if (!testing)
+        {
+            hotkeyWindow = new GlobalHotkeyWindow(
+                delegate { ToggleOverlayMode(); },
+                !settings.hotkeyDisabled,
+                (uint)settings.hotkeyModifiers,
+                (Keys)settings.hotkeyKey);
+            reminderTimer.Start();
+            startupCatchupTimer.Start();
+        }
+        RefreshOverlayMenu();
+
+        if (!testing || reopen != null)
+        {
+            uiInvoker = new Control();
+            uiInvoker.CreateControl();
+        }
+
+        if (!testing)
+        {
+            displaySettingsHandler = delegate
+            {
+                try
+                {
+                    if (uiInvoker != null && !uiInvoker.IsDisposed && uiInvoker.IsHandleCreated)
+                    {
+                        uiInvoker.BeginInvoke((Action)delegate { EnsureAllPapersOnScreen(); });
+                    }
+                }
+                catch
+                {
+                }
+            };
+            SystemEvents.DisplaySettingsChanged += displaySettingsHandler;
+        }
+
+        if (reopen != null)
+        {
+            reopenRegistration = ThreadPool.RegisterWaitForSingleObject(
+                reopen,
+                delegate(object state, bool timedOut)
+                {
+                    try
+                    {
+                        if (uiInvoker != null && !uiInvoker.IsDisposed && uiInvoker.IsHandleCreated)
+                        {
+                            uiInvoker.BeginInvoke((Action)delegate { ShowAll(); });
+                        }
+                    }
+                    catch
+                    {
+                    }
+                },
+                null,
+                -1,
+                false);
+        }
+    }
+
+    public bool HasClickThrough
+    {
+        get
+        {
+            if (overlayMode)
+            {
+                return true;
+            }
+            return papers.Exists(delegate(Paper p) { return p.ClickThrough; });
+        }
+    }
+
+    public IList<Paper> Papers
+    {
+        get { return papers.AsReadOnly(); }
+    }
+
+    public NotesStore Store
+    {
+        get { return store; }
+    }
+
+    public AppSettings Settings
+    {
+        get { return settings; }
+    }
+
+    public Icon AppIcon
+    {
+        get { return icon; }
+    }
+
+    public GlobalHotkeyWindow HotkeyWindow
+    {
+        get { return hotkeyWindow; }
+    }
+
+    private static Icon LoadApplicationIcon()
+    {
+        try
+        {
+            Icon embedded = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if (embedded != null)
+            {
+                return embedded;
+            }
+        }
+        catch
+        {
+        }
+
+        using (Bitmap bmp = new Bitmap(32, 32))
+        {
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.FillRectangle(Brushes.Khaki, 3, 3, 26, 26);
+                g.DrawRectangle(Pens.DarkGoldenrod, 3, 3, 25, 25);
+                for (int y = 10; y <= 22; y += 6)
+                {
+                    g.DrawLine(Pens.DarkGoldenrod, 8, y, 23, y);
+                }
+            }
+            IntPtr hIcon = bmp.GetHicon();
+            try
+            {
+                using (Icon temp = Icon.FromHandle(hIcon))
+                {
+                    return (Icon)temp.Clone();
+                }
+            }
+            finally
+            {
+                DestroyIcon(hIcon);
+            }
+        }
+    }
+
+    public void ShowSettingsWindow()
+    {
+        if (settingsForm == null || settingsForm.IsDisposed)
+        {
+            settingsForm = new SettingsForm(this, testingMode);
+        }
+        if (settingsForm.WindowState == FormWindowState.Minimized)
+        {
+            settingsForm.WindowState = FormWindowState.Normal;
+        }
+        if (!settingsForm.Visible)
+        {
+            settingsForm.Show();
+        }
+        settingsForm.Activate();
+    }
+
+    public void ToggleStartupFromTray()
+    {
+        if (testingMode)
+        {
+            return;
+        }
+        bool next = !StartupManager.IsEnabled();
+        string err;
+        if (!StartupManager.SetEnabled(next, Application.ExecutablePath, out err))
+        {
+            MessageBox.Show("无法修改开机自启设置：" + err, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        startupToggleItem.Checked = StartupManager.IsEnabled();
+    }
+
+    public void OpenLogDirectory()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppLogger.DefaultLogDirectory);
+            Process.Start("explorer.exe", "\"" + AppLogger.DefaultLogDirectory + "\"");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "无法打开日志目录", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void ShowAboutDialog()
+    {
+        string hotkeyText = (!settings.hotkeyDisabled)
+            ? GlobalHotkeyWindow.FormatHotkey((uint)settings.hotkeyModifiers, (Keys)settings.hotkeyKey)
+            : "已禁用";
+        string info = string.Format(
+            "桌面便签 v2.9.0.0\r\n\r\n"
+            + "当前数据目录：\r\n{0}\r\n\r\n"
+            + "全局透明穿透快捷键：{1}\r\n"
+            + "行内排序快捷键：Alt + ↑ / ↓\r\n"
+            + "误删待办撤销：Ctrl + Z\r\n\r\n"
+            + "所有便签与定时提醒数据均保存在本地，不会上传网络。",
+            Path.GetDirectoryName(store.FilePath),
+            hotkeyText);
+        MessageBox.Show(info, "关于桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        string customDataDir,
+        out bool hotkeyRegistered)
+    {
+        settings.muteReminders = mute;
+        settings.defaultColor = defaultColor;
+        settings.defaultFontFamily = defaultFont;
+        settings.hotkeyDisabled = !hotkeyEnabled;
+        settings.hotkeyModifiers = hotkeyMods;
+        settings.hotkeyKey = hotkeyKey;
+        settings.customDataDir = customDataDir;
+        NotesStore.NormalizeSettings(settings);
+
+        muteRemindersItem.Checked = settings.muteReminders;
+
+        hotkeyRegistered = true;
+        if (hotkeyWindow != null)
+        {
+            hotkeyRegistered = hotkeyWindow.Reconfigure(
+                !settings.hotkeyDisabled,
+                (uint)settings.hotkeyModifiers,
+                (Keys)settings.hotkeyKey);
+        }
+        RefreshOverlayMenu();
+
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch (Exception ex)
+        {
+            if (!testingMode)
+            {
+                tray.ShowBalloonTip(3000, "设置保存失败", ex.Message, ToolTipIcon.Warning);
+            }
+        }
+    }
+
+    public void EnsureAllPapersOnScreen()
+    {
+        for (int i = 0; i < papers.Count; i++)
+        {
+            papers[i].EnsureOnScreen();
+        }
+        RepositionToasts();
+    }
+
+    public static string GetColorDisplayName(string colorHtml)
+    {
+        int idx = Array.IndexOf(Colors, colorHtml);
+        if (idx >= 0 && idx < ColorNames.Length)
+        {
+            return ColorNames[idx];
+        }
+        return "便签";
+    }
+
+    public void ShowHistoryWindow()
+    {
+        if (historyForm == null || historyForm.IsDisposed)
+        {
+            historyForm = new HistoryForm(this);
+        }
+        historyForm.RefreshData();
+        if (historyForm.WindowState == FormWindowState.Minimized)
+        {
+            historyForm.WindowState = FormWindowState.Normal;
+        }
+        if (!historyForm.Visible)
+        {
+            historyForm.Show();
+        }
+        historyForm.Activate();
+    }
+
+    public void OpenArchiveDirectory()
+    {
+        try
+        {
+            Directory.CreateDirectory(store.ArchiveDirectory);
+            Process.Start("explorer.exe", "\"" + store.ArchiveDirectory + "\"");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "无法打开历史归档", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public List<Note> GetClosedNotes()
+    {
+        List<Note> list = new List<Note>();
+        for (int i = 0; i < notes.Count; i++)
+        {
+            if (notes[i].closed)
+            {
+                list.Add(notes[i]);
+            }
+        }
+        return list;
+    }
+
+    public bool HasNoteWithId(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return false;
+        }
+        return FindNoteById(id) != null;
+    }
+
+    private Note FindNoteById(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return null;
+        }
+        for (int i = 0; i < notes.Count; i++)
+        {
+            if (string.Equals(notes[i].id, id, StringComparison.OrdinalIgnoreCase))
+            {
+                return notes[i];
+            }
+        }
+        return null;
+    }
+
+    private void RefreshHistoryIfOpen()
+    {
+        if (historyForm != null && !historyForm.IsDisposed && historyForm.Visible && !historyForm.IsRefreshing)
+        {
+            historyForm.RefreshData();
+        }
+    }
+
+    private ToolStripMenuItem ColorChoices(string title, Action<string> choose)
+    {
+        ToolStripMenuItem parent = new ToolStripMenuItem(title);
+        for (int i = 0; i < Colors.Length; i++)
+        {
+            string color = Colors[i];
+            ToolStripMenuItem item = new ToolStripMenuItem(
+                ColorNames[i],
+                null,
+                delegate { choose(color); });
+            item.BackColor = ColorTranslator.FromHtml(color);
+            parent.DropDownItems.Add(item);
+        }
+        return parent;
+    }
+
+    public ContextMenuStrip PaperMenu(Paper paper)
+    {
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add("添加待办", null, delegate { paper.AddTask(); });
+        menu.Items.Add(ColorChoices("更换颜色", delegate(string color) { paper.Recolor(color); }));
+
+        ToolStripMenuItem fontMenu = new ToolStripMenuItem("更换字体");
+        fontMenu.Name = "fontChoices";
+
+        string[][] candidates = new string[][]
+        {
+            new string[] { "微软雅黑 UI", "Microsoft YaHei UI" },
+            new string[] { "微软雅黑", "Microsoft YaHei" },
+            new string[] { "等线", "DengXian" },
+            new string[] { "宋体", "SimSun" }
+        };
+
+        foreach (string[] entry in candidates)
+        {
+            string display = entry[0];
+            string family = entry[1];
+            using (Font probe = new Font(family, 10f))
+            {
+                if (!string.Equals(probe.FontFamily.GetName(1033), family, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+            ToolStripMenuItem fontItem = new ToolStripMenuItem(display, null, delegate { paper.ChangeFont(family); });
+            fontMenu.DropDownItems.Add(fontItem);
+            menu.Opening += delegate
+            {
+                fontItem.Checked = string.Equals(
+                    paper.Font.FontFamily.GetName(1033),
+                    family,
+                    StringComparison.OrdinalIgnoreCase);
+            };
+        }
+
+        if (fontMenu.DropDownItems.Count > 0)
+        {
+            menu.Items.Add(fontMenu);
+        }
+
+        // Overlay opacity submenu
+        ToolStripMenuItem opacityMenu = new ToolStripMenuItem("穿透透明度");
+        double[] opacityValues = new double[] { 0.20, 0.34, 0.50, 0.65 };
+        string[] opacityLabels = new string[] { "20%（高透明）", "34%（默认）", "50%（平衡）", "65%（高遮盖）" };
+        for (int i = 0; i < opacityValues.Length; i++)
+        {
+            double val = opacityValues[i];
+            ToolStripMenuItem opItem = new ToolStripMenuItem(opacityLabels[i], null, delegate { paper.ChangeOverlayOpacity(val); });
+            opacityMenu.DropDownItems.Add(opItem);
+            menu.Opening += delegate
+            {
+                double cur = paper.Data.overlayOpacity > 0 ? paper.Data.overlayOpacity : 0.34;
+                opItem.Checked = Math.Abs(cur - val) < 0.03;
+            };
+        }
+        menu.Items.Add(opacityMenu);
+
+        // Overlay contrast submenu
+        ToolStripMenuItem contrastMenu = new ToolStripMenuItem("穿透文字样式");
+        ToolStripMenuItem autoTextItem = new ToolStripMenuItem("自动适配深浅背景（默认）", null, delegate { paper.ChangeOverlayContrast("auto"); });
+        ToolStripMenuItem darkTextItem = new ToolStripMenuItem("深色字（固定浅色背景模式）", null, delegate { paper.ChangeOverlayContrast("force-dark"); });
+        ToolStripMenuItem lightTextItem = new ToolStripMenuItem("浅色字（固定黑色/深色背景模式）", null, delegate { paper.ChangeOverlayContrast("light"); });
+        contrastMenu.DropDownItems.Add(autoTextItem);
+        contrastMenu.DropDownItems.Add(darkTextItem);
+        contrastMenu.DropDownItems.Add(lightTextItem);
+        menu.Opening += delegate
+        {
+            string curContrast = paper.Data.overlayContrast;
+            autoTextItem.Checked = curContrast != "light" && curContrast != "force-dark";
+            darkTextItem.Checked = curContrast == "force-dark";
+            lightTextItem.Checked = curContrast == "light";
+        };
+        menu.Items.Add(contrastMenu);
+
+        ToolStripMenuItem pinItem = (ToolStripMenuItem)menu.Items.Add("置顶", null, delegate { paper.TogglePin(); });
+        menu.Opening += delegate { pinItem.Checked = paper.Data.pinned; };
+
+        ToolStripMenuItem timerBarItem = (ToolStripMenuItem)menu.Items.Add("显示计时条", null, delegate { paper.ToggleTimerBar(); });
+        menu.Opening += delegate
+        {
+            timerBarItem.Checked = paper.Data.timerVisible;
+            timerBarItem.Text = paper.Data.timerVisible ? "隐藏计时条" : "显示计时条";
+        };
+
+        menu.Items.Add(ColorChoices("新建便签", delegate(string color) { Add(color); }));
+        menu.Items.Add("切换全部便签到透明穿透", null, delegate { SetOverlayMode(true); });
+        menu.Items.Add("历史便签...", null, delegate { ShowHistoryWindow(); });
+        menu.Items.Add("设置...", null, delegate { ShowSettingsWindow(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("暂时隐藏", null, delegate { paper.HideNote(); });
+        menu.Items.Add("删除便签", null, delegate
+        {
+            if (MessageBox.Show(
+                    paper,
+                    "删除这张便签及其中的待办？",
+                    "删除便签",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+            if (!ArchiveNow())
+            {
+                return;
+            }
+            notes.Remove(paper.Data);
+            papers.Remove(paper);
+            paper.Dispose();
+            Save();
+            RefreshHistoryIfOpen();
+        });
+
+        return menu;
+    }
+
+    public void ShowAll()
+    {
+        if (papers.Count == 0 && notes.Count == 0)
+        {
+            Add(settings.defaultColor);
+        }
+        foreach (Paper p in papers)
+        {
+            if (!p.Data.closed)
+            {
+                p.ShowNote(p.ClickThrough);
+            }
+        }
+    }
+
+    public void ReopenClosed()
+    {
+        foreach (Note note in notes)
+        {
+            if (!note.closed)
+            {
+                continue;
+            }
+            note.closed = false;
+            Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
+            if (existing == null)
+            {
+                Open(note);
+            }
+            else
+            {
+                existing.ShowNote(existing.ClickThrough);
+            }
+        }
+        Save();
+        RefreshHistoryIfOpen();
+    }
+
+    public Paper ReopenSingleNote(Note note)
+    {
+        if (note == null)
+        {
+            return null;
+        }
+        note.closed = false;
+        Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
+        if (existing == null)
+        {
+            existing = Open(note);
+        }
+        else
+        {
+            existing.ShowNote(existing.ClickThrough);
+        }
+        Save();
+        RefreshHistoryIfOpen();
+        return existing;
+    }
+
+    public bool DeleteNotePermanently(Note note)
+    {
+        if (note == null)
+        {
+            return false;
+        }
+        if (!ArchiveNow())
+        {
+            return false;
+        }
+        notes.Remove(note);
+        Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
+        if (existing != null)
+        {
+            papers.Remove(existing);
+            existing.Dispose();
+        }
+        Save();
+        RefreshHistoryIfOpen();
+        return true;
+    }
+
+    public Paper RestoreNoteFromSnapshot(Note snapshotNote, bool overwriteExisting)
+    {
+        if (snapshotNote == null)
+        {
+            return null;
+        }
+
+        Note existing = FindNoteById(snapshotNote.id);
+        if (existing != null && overwriteExisting)
+        {
+            if (!ArchiveNow())
+            {
+                return null;
+            }
+
+            Note cloned = NotesStore.CloneNote(snapshotNote, false);
+            existing.color = cloned.color;
+            existing.fontFamily = cloned.fontFamily;
+            existing.x = cloned.x;
+            existing.y = cloned.y;
+            existing.width = cloned.width;
+            existing.pinned = cloned.pinned;
+            existing.overlayOpacity = cloned.overlayOpacity;
+            existing.overlayContrast = cloned.overlayContrast;
+            existing.timerVisible = cloned.timerVisible;
+            existing.timerMode = cloned.timerMode;
+            existing.timerMinutes = cloned.timerMinutes;
+            existing.pomodoroFocusMinutes = cloned.pomodoroFocusMinutes;
+            existing.pomodoroBreakMinutes = cloned.pomodoroBreakMinutes;
+            existing.tasks = cloned.tasks;
+            existing.closed = false;
+
+            Paper target = papers.Find(delegate(Paper window) { return window.Data == existing; });
+            if (target == null)
+            {
+                target = Open(existing);
+                target.ShowNote(false);
+            }
+            else
+            {
+                target.ReloadFromData();
+                target.ShowNote(false);
+            }
+
+            Save();
+            RefreshHistoryIfOpen();
+            return target;
+        }
+
+        bool assignNewId = (existing != null) || string.IsNullOrWhiteSpace(snapshotNote.id);
+        Note copy = NotesStore.CloneNote(snapshotNote, assignNewId);
+        copy.closed = false;
+        if (existing != null)
+        {
+            copy.x += 24;
+            copy.y += 24;
+        }
+
+        notes.Add(copy);
+        Paper restored = new Paper(this, copy);
+        papers.Add(restored);
+        restored.ShowNote(false);
+        Save();
+        RefreshHistoryIfOpen();
+        return restored;
+    }
+
+    public Paper Add(string color)
+    {
+        Rectangle workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int stagger = (notes.Count % 9) * 25;
+
+        Note note = new Note();
+        note.color = color;
+        note.fontFamily = settings.defaultFontFamily;
+        note.x = workingArea.Right - Paper.DefaultWidth96 - 35 - stagger;
+        note.y = workingArea.Top + 50 + stagger;
+        note.tasks = new List<TaskItem>();
+        NotesStore.EnsureMetadata(note);
+
+        notes.Add(note);
+        Paper paper = Open(note);
+        Save();
+        return paper;
+    }
+
+    private Paper Open(Note note)
+    {
+        Paper paper = new Paper(this, note);
+        papers.Add(paper);
+        paper.ShowNote(overlayMode);
+        return paper;
+    }
+
+    public void SetOverlayMode(bool enabled)
+    {
+        overlayMode = enabled;
+        foreach (Paper p in papers)
+        {
+            p.SetClickThrough(enabled);
+        }
+        RefreshOverlayMenu();
+    }
+
+    public void ToggleOverlayMode()
+    {
+        SetOverlayMode(!HasClickThrough);
+    }
+
+    private void RefreshOverlayMenu()
+    {
+        bool active = HasClickThrough;
+        string hotkeyHint = (hotkeyWindow != null && hotkeyWindow.IsEnabled && hotkeyWindow.IsRegistered)
+            ? (" (" + hotkeyWindow.CurrentDisplayText + ")")
+            : string.Empty;
+        overlayToggle.Checked = active;
+        overlayToggle.Text = (active ? "退出透明穿透，恢复编辑" : "全部便签进入透明穿透") + hotkeyHint;
+    }
+
+    public bool RemindersMuted
+    {
+        get { return settings.muteReminders; }
+    }
+
+    public IList<ReminderToastForm> ActiveToasts
+    {
+        get { return activeToasts.AsReadOnly(); }
+    }
+
+    public void ToggleMuteReminders()
+    {
+        settings.muteReminders = !settings.muteReminders;
+        muteRemindersItem.Checked = settings.muteReminders;
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch (Exception ex)
+        {
+            if (!testingMode)
+            {
+                tray.ShowBalloonTip(3000, "设置保存失败", ex.Message, ToolTipIcon.Warning);
+            }
+        }
+    }
+
+    public void RefreshAllPaperBadges()
+    {
+        for (int i = 0; i < papers.Count; i++)
+        {
+            papers[i].RefreshAllReminderBadges();
+        }
+    }
+
+    private Paper FindPaperForNote(Note note)
+    {
+        if (note == null)
+        {
+            return null;
+        }
+        for (int i = 0; i < papers.Count; i++)
+        {
+            if (papers[i].Data == note)
+            {
+                return papers[i];
+            }
+        }
+        return null;
+    }
+
+    public int CheckRemindersAt(DateTime now, bool startupCatchup)
+    {
+        int firedCount = 0;
+        bool dirty = false;
+
+        for (int i = snoozedReminders.Count - 1; i >= 0; i--)
+        {
+            SnoozedReminder sr = snoozedReminders[i];
+            if (sr.FireAt > now)
+            {
+                continue;
+            }
+            snoozedReminders.RemoveAt(i);
+            if (sr.Note != null && !sr.Note.closed && sr.Task != null && !sr.Task.done)
+            {
+                firedCount++;
+                ShowTaskReminderToast(sr.Note, sr.Task, sr.FireAt, false);
+            }
+        }
+
+        for (int i = 0; i < notes.Count; i++)
+        {
+            Note note = notes[i];
+            if (note == null || note.closed || note.tasks == null)
+            {
+                continue;
+            }
+            Paper paper = FindPaperForNote(note);
+
+            for (int j = 0; j < note.tasks.Count; j++)
+            {
+                TaskItem task = note.tasks[j];
+                DateTime scheduledAt;
+                ReminderEvalResult eval = ReminderSchedule.EvaluateAndAdvance(task, now, startupCatchup, out scheduledAt);
+                if (eval == ReminderEvalResult.None)
+                {
+                    continue;
+                }
+
+                dirty = true;
+                if (paper != null)
+                {
+                    paper.RefreshTaskReminderUi(task);
+                }
+
+                if (eval == ReminderEvalResult.FireDue)
+                {
+                    firedCount++;
+                    bool isCatchup = startupCatchup && (now - scheduledAt) > TimeSpan.FromMinutes(2);
+                    ShowTaskReminderToast(note, task, scheduledAt, isCatchup);
+                }
+            }
+        }
+
+        if (dirty)
+        {
+            Save();
+        }
+        return firedCount;
+    }
+
+    public void SnoozeTaskReminder(Note note, TaskItem task, DateTime fireAt)
+    {
+        if (note == null || task == null)
+        {
+            return;
+        }
+        string repeat = ReminderSchedule.NormalizeRepeat(task.remindRepeat);
+        if (repeat == ReminderSchedule.RepeatNone)
+        {
+            task.remindAt = ReminderSchedule.FormatIso(fireAt);
+            task.lastRemindedAt = null;
+            Paper paper = FindPaperForNote(note);
+            if (paper != null)
+            {
+                paper.RefreshTaskReminderUi(task);
+            }
+            Save();
+        }
+        else
+        {
+            for (int i = snoozedReminders.Count - 1; i >= 0; i--)
+            {
+                if (snoozedReminders[i].Task == task)
+                {
+                    snoozedReminders.RemoveAt(i);
+                }
+            }
+            SnoozedReminder entry = new SnoozedReminder();
+            entry.Note = note;
+            entry.Task = task;
+            entry.FireAt = fireAt;
+            snoozedReminders.Add(entry);
+        }
+    }
+
+    public void ShowTaskReminderToast(Note note, TaskItem task, DateTime scheduledAt, bool isCatchup)
+    {
+        string title = isCatchup ? "补发提醒" : "定时提醒";
+        string repeatName = ReminderSchedule.GetRepeatDisplayName(task.remindRepeat);
+        string sub = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} · {1}",
+            scheduledAt.ToString("HH:mm", CultureInfo.InvariantCulture),
+            repeatName);
+        Color accent = Color.FromArgb(62, 108, 176);
+
+        List<ToastActionItem> actions = new List<ToastActionItem>();
+        actions.Add(new ToastActionItem
+        {
+            Text = "知道了",
+            Primary = false,
+            Handler = null
+        });
+        actions.Add(new ToastActionItem
+        {
+            Text = "稍后 5 分钟",
+            Primary = false,
+            Handler = delegate
+            {
+                SnoozeTaskReminder(note, task, DateTime.Now.AddMinutes(5));
+            }
+        });
+        actions.Add(new ToastActionItem
+        {
+            Text = "标记完成",
+            Primary = true,
+            Handler = delegate
+            {
+                Paper paper = FindPaperForNote(note);
+                if (paper != null)
+                {
+                    paper.MarkTaskDone(task);
+                }
+                else
+                {
+                    task.done = true;
+                    Save();
+                }
+            }
+        });
+
+        float scale = DpiHelper.GetDpiForControl(FindPaperForNote(note)) / 96f;
+        ReminderToastForm toast = new ReminderToastForm(title, sub, task.text, accent, actions, scale);
+        ShowToast(toast);
+    }
+
+    public void OnNoteTimerEvent(Paper paper, TimerTickEvent ev)
+    {
+        if (paper == null || ev == TimerTickEvent.None)
+        {
+            return;
+        }
+
+        float scale = paper.CurrentDpiScale;
+        List<ToastActionItem> actions = new List<ToastActionItem>();
+        string title;
+        string sub = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
+        string body;
+        Color accent;
+
+        if (ev == TimerTickEvent.CountdownFinished)
+        {
+            title = "倒计时结束";
+            body = string.Format("设定的 {0} 分钟倒计时已结束。", paper.TimerController.CountdownMinutes);
+            accent = Color.FromArgb(48, 98, 176);
+            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem
+            {
+                Text = "再计 5 分钟",
+                Primary = false,
+                Handler = delegate { paper.StartExtraCountdownFromToast(5); }
+            });
+        }
+        else if (ev == TimerTickEvent.PomodoroFocusFinished)
+        {
+            title = "番茄专注完成";
+            body = string.Format(
+                "已完成第 {0} 轮专注，自动进入 {1} 分钟休息。",
+                paper.TimerController.CompletedPomodoroCycles,
+                paper.TimerController.PomodoroBreakMinutes);
+            accent = Color.FromArgb(196, 68, 56);
+            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem
+            {
+                Text = "暂停计时",
+                Primary = false,
+                Handler = delegate { paper.PauseTimerFromToast(); }
+            });
+            actions.Add(new ToastActionItem
+            {
+                Text = "跳过休息",
+                Primary = false,
+                Handler = delegate { paper.SkipPomodoroPhaseFromToast(); }
+            });
+        }
+        else
+        {
+            title = "休息结束";
+            body = string.Format(
+                "已自动开始新一轮 {0} 分钟番茄专注。",
+                paper.TimerController.PomodoroFocusMinutes);
+            accent = Color.FromArgb(46, 125, 79);
+            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem
+            {
+                Text = "暂停计时",
+                Primary = false,
+                Handler = delegate { paper.PauseTimerFromToast(); }
+            });
+            actions.Add(new ToastActionItem
+            {
+                Text = "跳过专注",
+                Primary = false,
+                Handler = delegate { paper.SkipPomodoroPhaseFromToast(); }
+            });
+        }
+
+        ReminderToastForm toast = new ReminderToastForm(title, sub, body, accent, actions, scale);
+        ShowToast(toast);
+    }
+
+    private void ShowToast(ReminderToastForm toast)
+    {
+        if (toast == null || toast.IsDisposed)
+        {
+            return;
+        }
+        while (activeToasts.Count >= 4)
+        {
+            ReminderToastForm oldest = activeToasts[0];
+            activeToasts.RemoveAt(0);
+            if (!oldest.IsDisposed)
+            {
+                oldest.Close();
+            }
+        }
+
+        activeToasts.Add(toast);
+        toast.FormClosed += delegate
+        {
+            activeToasts.Remove(toast);
+            RepositionToasts();
+        };
+
+        IntPtr previousForeground = NoteOverlay.GetForegroundWindow();
+        RepositionToasts();
+        toast.Show();
+        IntPtr currentForeground = NoteOverlay.GetForegroundWindow();
+        if (previousForeground != IntPtr.Zero && currentForeground == toast.Handle)
+        {
+            NoteOverlay.SetForegroundWindow(previousForeground);
+        }
+        NoteOverlay.SetWindowPos(toast.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+
+        if (!settings.muteReminders && !testingMode)
+        {
+            try
+            {
+                SystemSounds.Asterisk.Play();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void RepositionToasts()
+    {
+        Rectangle work = Screen.PrimaryScreen.WorkingArea;
+        int margin = DpiHelper.Scale(14, DpiHelper.GetDpiForControl(null) / 96f);
+        int gap = DpiHelper.Scale(10, DpiHelper.GetDpiForControl(null) / 96f);
+        int bottomY = work.Bottom - margin;
+
+        for (int i = activeToasts.Count - 1; i >= 0; i--)
+        {
+            ReminderToastForm t = activeToasts[i];
+            if (t.IsDisposed)
+            {
+                continue;
+            }
+            int x = work.Right - margin - t.Width;
+            int y = bottomY - t.Height;
+            t.Location = new Point(x, Math.Max(work.Top + margin, y));
+            bottomY = y - gap;
+        }
+    }
+
+    public void ScheduleSave()
+    {
+        savePending = true;
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    public void FlushPendingSave()
+    {
+        if (savePending)
+        {
+            Save();
+        }
+    }
+
+    public void Save()
+    {
+        savePending = false;
+        saveTimer.Stop();
+        try
+        {
+            store.Save(notes);
+            archiveTimer.Stop();
+            archiveTimer.Start();
+            RefreshHistoryIfOpen();
+        }
+        catch (Exception ex)
+        {
+            if (!testingMode)
+            {
+                tray.ShowBalloonTip(4000, "便签保存失败", ex.Message, ToolTipIcon.Error);
+            }
+        }
+    }
+
+    public bool ArchiveNow()
+    {
+        FlushPendingSave();
+        archiveTimer.Stop();
+        try
+        {
+            store.ArchiveLatest();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!testingMode)
+            {
+                tray.ShowBalloonTip(4000, "历史归档失败", ex.Message, ToolTipIcon.Error);
+            }
+            archiveTimer.Start();
+            return false;
+        }
+    }
+
+    public ImportResult ImportFromFile(string filePath)
+    {
+        ImportResult result = new ImportResult();
+        if (!ArchiveNow())
+        {
+            return result;
+        }
+
+        List<Note> imported = store.Parse(File.ReadAllText(filePath));
+        Dictionary<string, string> idToSig = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> existingSigs = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < notes.Count; i++)
+        {
+            Note cur = notes[i];
+            string sig = NotesStore.ComputeContentSignature(cur);
+            existingSigs.Add(sig);
+            if (!string.IsNullOrWhiteSpace(cur.id) && !idToSig.ContainsKey(cur.id))
+            {
+                idToSig.Add(cur.id, sig);
+            }
+        }
+
+        List<Note> toAdd = new List<Note>();
+        for (int i = 0; i < imported.Count; i++)
+        {
+            Note candidate = imported[i];
+            NotesStore.NormalizeOptionalFields(candidate);
+            string sig = NotesStore.ComputeContentSignature(candidate);
+
+            if (!string.IsNullOrWhiteSpace(candidate.id))
+            {
+                string existingSig;
+                if (idToSig.TryGetValue(candidate.id, out existingSig))
+                {
+                    if (existingSig == sig)
+                    {
+                        result.SkippedCount++;
+                        continue;
+                    }
+                    // Same id with edited content: treat as distinct imported copy without overwriting current note.
+                    candidate.id = Guid.NewGuid().ToString("N");
+                }
+            }
+            else if (existingSigs.Contains(sig))
+            {
+                result.SkippedCount++;
+                continue;
+            }
+
+            NotesStore.EnsureMetadata(candidate);
+            toAdd.Add(candidate);
+            existingSigs.Add(sig);
+            idToSig[candidate.id] = sig;
+            result.AddedCount++;
+        }
+
+        if (toAdd.Count > 0)
+        {
+            List<Note> combined = new List<Note>(notes);
+            combined.AddRange(toAdd);
+            store.Save(combined);
+
+            notes.AddRange(toAdd);
+            foreach (Note n in toAdd)
+            {
+                if (!n.closed)
+                {
+                    Open(n);
+                }
+            }
+            Save();
+        }
+
+        return result;
+    }
+
+    public void Import()
+    {
+        using (OpenFileDialog dialog = new OpenFileDialog())
+        {
+            dialog.Filter = "便签备份 (*.json)|*.json";
+            dialog.Title = "导入旧便签";
+            if (dialog.ShowDialog() != DialogResult.OK)
+            {
+                return;
+            }
+
+            try
+            {
+                ImportResult result = ImportFromFile(dialog.FileName);
+                if (!testingMode)
+                {
+                    string summary = string.Format("新增 {0} 张，跳过重复 {1} 张。", result.AddedCount, result.SkippedCount);
+                    tray.ShowBalloonTip(3500, "便签导入完成", summary, ToolTipIcon.Info);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            FlushPendingSave();
+            ArchiveNow();
+            if (displaySettingsHandler != null)
+            {
+                SystemEvents.DisplaySettingsChanged -= displaySettingsHandler;
+            }
+            if (reopenRegistration != null)
+            {
+                reopenRegistration.Unregister(null);
+            }
+            if (hotkeyWindow != null)
+            {
+                hotkeyWindow.Dispose();
+            }
+            if (historyForm != null && !historyForm.IsDisposed)
+            {
+                historyForm.AllowRealClose();
+                historyForm.Dispose();
+            }
+            if (settingsForm != null && !settingsForm.IsDisposed)
+            {
+                settingsForm.Dispose();
+            }
+            if (uiInvoker != null)
+            {
+                uiInvoker.Dispose();
+            }
+            saveTimer.Dispose();
+            archiveTimer.Dispose();
+            reminderTimer.Dispose();
+            startupCatchupTimer.Dispose();
+            ReminderToastForm[] toastSnapshot = activeToasts.ToArray();
+            for (int i = 0; i < toastSnapshot.Length; i++)
+            {
+                if (!toastSnapshot[i].IsDisposed)
+                {
+                    toastSnapshot[i].Dispose();
+                }
+            }
+            activeToasts.Clear();
+            tray.Dispose();
+            trayMenu.Dispose();
+            icon.Dispose();
+            foreach (Paper p in papers)
+            {
+                p.Dispose();
+            }
+        }
+        base.Dispose(disposing);
+    }
+}

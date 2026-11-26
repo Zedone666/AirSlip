@@ -1,0 +1,14 @@
+# 编译与打包产物
+StickyNotes.exe
+StickyNotes-Windows.zip
+
+# 临时文件与日志
+*.tmp
+*.log
+.vs/
+bin/
+obj/
+
+# Windows 系统文件
+Thumbs.db
+desktop.ini

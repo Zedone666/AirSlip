@@ -1,0 +1,244 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+
+public class TaskItem
+{
+    private string textField;
+    private bool doneField;
+    private string remindAtField;
+    private string remindRepeatField;
+    private string lastRemindedAtField;
+
+    public string text
+    {
+        get { return textField; }
+        set { textField = value; }
+    }
+
+    public bool done
+    {
+        get { return doneField; }
+        set { doneField = value; }
+    }
+
+    public string remindAt
+    {
+        get { return remindAtField; }
+        set { remindAtField = value; }
+    }
+
+    public string remindRepeat
+    {
+        get { return remindRepeatField; }
+        set { remindRepeatField = value; }
+    }
+
+    public string lastRemindedAt
+    {
+        get { return lastRemindedAtField; }
+        set { lastRemindedAtField = value; }
+    }
+}
+
+public class Note
+{
+    private string idField;
+    private string createdAtField;
+    private string colorField;
+    private string fontFamilyField;
+    private double xField;
+    private double yField;
+    private int widthField;
+    private bool pinnedField;
+    private bool closedField;
+    private double overlayOpacityField;
+    private string overlayContrastField;
+    private bool timerVisibleField;
+    private string timerModeField;
+    private int timerMinutesField;
+    private int pomodoroFocusMinutesField;
+    private int pomodoroBreakMinutesField;
+    private List<TaskItem> tasksField;
+
+    public string id
+    {
+        get { return idField; }
+        set { idField = value; }
+    }
+
+    public string createdAt
+    {
+        get { return createdAtField; }
+        set { createdAtField = value; }
+    }
+
+    public string color
+    {
+        get { return colorField; }
+        set { colorField = value; }
+    }
+
+    public string fontFamily
+    {
+        get { return fontFamilyField; }
+        set { fontFamilyField = value; }
+    }
+
+    public double x
+    {
+        get { return xField; }
+        set { xField = value; }
+    }
+
+    public double y
+    {
+        get { return yField; }
+        set { yField = value; }
+    }
+
+    public int width
+    {
+        get { return widthField; }
+        set { widthField = value; }
+    }
+
+    public bool pinned
+    {
+        get { return pinnedField; }
+        set { pinnedField = value; }
+    }
+
+    public bool closed
+    {
+        get { return closedField; }
+        set { closedField = value; }
+    }
+
+    public double overlayOpacity
+    {
+        get { return overlayOpacityField; }
+        set { overlayOpacityField = value; }
+    }
+
+    public string overlayContrast
+    {
+        get { return overlayContrastField; }
+        set { overlayContrastField = value; }
+    }
+
+    public bool timerVisible
+    {
+        get { return timerVisibleField; }
+        set { timerVisibleField = value; }
+    }
+
+    public string timerMode
+    {
+        get { return timerModeField; }
+        set { timerModeField = value; }
+    }
+
+    public int timerMinutes
+    {
+        get { return timerMinutesField; }
+        set { timerMinutesField = value; }
+    }
+
+    public int pomodoroFocusMinutes
+    {
+        get { return pomodoroFocusMinutesField; }
+        set { pomodoroFocusMinutesField = value; }
+    }
+
+    public int pomodoroBreakMinutes
+    {
+        get { return pomodoroBreakMinutesField; }
+        set { pomodoroBreakMinutesField = value; }
+    }
+
+    public List<TaskItem> tasks
+    {
+        get { return tasksField; }
+        set { tasksField = value; }
+    }
+}
+
+public class OverlayTaskLayout
+{
+    public string Text { get; set; }
+    public bool Done { get; set; }
+    public Rectangle CheckBounds { get; set; }
+    public Rectangle TextBounds { get; set; }
+    public string ReminderBadge { get; set; }
+    public bool ReminderOverdue { get; set; }
+    public Rectangle ReminderBounds { get; set; }
+}
+
+public class AppSettings
+{
+    private bool muteRemindersField;
+    private string defaultColorField;
+    private string defaultFontFamilyField;
+    private bool hotkeyDisabledField;
+    private int hotkeyModifiersField;
+    private int hotkeyKeyField;
+    private string customDataDirField;
+
+    public bool muteReminders
+    {
+        get { return muteRemindersField; }
+        set { muteRemindersField = value; }
+    }
+
+    public string defaultColor
+    {
+        get { return defaultColorField; }
+        set { defaultColorField = value; }
+    }
+
+    public string defaultFontFamily
+    {
+        get { return defaultFontFamilyField; }
+        set { defaultFontFamilyField = value; }
+    }
+
+    public bool hotkeyDisabled
+    {
+        get { return hotkeyDisabledField; }
+        set { hotkeyDisabledField = value; }
+    }
+
+    public int hotkeyModifiers
+    {
+        get { return hotkeyModifiersField; }
+        set { hotkeyModifiersField = value; }
+    }
+
+    public int hotkeyKey
+    {
+        get { return hotkeyKeyField; }
+        set { hotkeyKeyField = value; }
+    }
+
+    public string customDataDir
+    {
+        get { return customDataDirField; }
+        set { customDataDirField = value; }
+    }
+}
+
+public class ImportResult
+{
+    public int AddedCount { get; set; }
+    public int SkippedCount { get; set; }
+}
+
+public class ArchiveSnapshotInfo
+{
+    public string FilePath { get; set; }
+    public DateTime Timestamp { get; set; }
+    public string DisplayLabel { get; set; }
+    public List<Note> Notes { get; set; }
+    public string ParseError { get; set; }
+}
