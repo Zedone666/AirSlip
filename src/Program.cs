@@ -311,7 +311,7 @@ public static class Program
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -569,14 +569,17 @@ public static class Program
 
                 RenderArrowPreview(previewLightPath, layer, false);
 
-                // Verify hover auto-fade on note body + toggle brightening + disable toggle
+                // Verify hover auto-fade + iOS depth micro-scale on note body + toggle brightening + disable toggle
                 layer.ApplyFadeImmediateForTest(1.0, false);
                 if (tint.Opacity > 0.08 ||
                     layer.CurrentTextAlpha > 55 ||
                     layer.CurrentTextAlpha < 38 ||
-                    toggle.CurrentPresentedOpacity != layer.CurrentTextAlpha)
+                    toggle.CurrentPresentedOpacity != layer.CurrentTextAlpha ||
+                    layer.CurrentScale < 0.955 ||
+                    layer.CurrentScale > 0.965 ||
+                    tint.Width >= layer.BaseBounds.Width)
                 {
-                    throw new InvalidOperationException("Hover fade did not dim overlay background, text, and toggle together.");
+                    throw new InvalidOperationException("Hover fade did not dim and shrink overlay background, text, and toggle together.");
                 }
                 RenderArrowPreview(previewHoverPath, layer, false);
 
@@ -589,6 +592,28 @@ public static class Program
                 }
 
                 layer.ApplyFadeImmediateForTest(0.0, false);
+                if (Math.Abs(layer.CurrentScale - 1.0) > 0.001 ||
+                    tint.Width != layer.BaseBounds.Width)
+                {
+                    throw new InvalidOperationException("Restoring overlay fade did not restore 100% scale.");
+                }
+
+                // Unit-check critically damped spring step & smooth interruption
+                double spX = 0.0;
+                double spV = 0.0;
+                for (int step = 0; step < 10; step++)
+                {
+                    NoteOverlay.StepCriticallyDampedSpring(ref spX, ref spV, 1.0, 18.0, 0.016);
+                }
+                if (double.IsNaN(spX) || spX <= 0.0 || spX >= 1.0 || spV <= 0.0)
+                {
+                    throw new InvalidOperationException("Spring curve did not advance smoothly toward target.");
+                }
+                NoteOverlay.StepCriticallyDampedSpring(ref spX, ref spV, 0.0, 14.0, 0.016);
+                if (double.IsNaN(spX) || double.IsNaN(spV) || spX < 0.0 || spX > 1.0)
+                {
+                    throw new InvalidOperationException("Spring reversal produced invalid state.");
+                }
                 layer.HoverFadeEnabled = false;
                 layer.SetHoverOverrideForTest(1);
                 if (layer.CurrentFadeProgress != 0.0 || tint.Opacity < 0.65)

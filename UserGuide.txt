@@ -1,5 +1,7 @@
 Desktop Sticky Notes · User Guide
-Version: 2.11.0.0 (Windows · English / 简体中文)
+Version: 2.11b (2.11.1.0 · Windows · English / 简体中文)
+
+Note: v2.11b builds on v2.11 with iOS-style spring motion—hovering a click-through note softly scales it to 96% depth and floats it back over 420ms, and reminder toasts enter and dismiss with a gentle vertical slide + fade.
 
 Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install desktop sticky notes app with click-through transparent mode, built-in timers, and scheduled reminders. All of your notes stay strictly on your own PC—no accounts, no internet required.
 

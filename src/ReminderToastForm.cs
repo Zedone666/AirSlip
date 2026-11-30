@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -124,7 +125,17 @@ public class ReminderToastForm : Form
     private readonly Font bodyFont;
     private readonly Font btnFont;
     private readonly Font closeFont;
+    private readonly Timer animTimer;
     private float dpiScale;
+    private Point targetLocation;
+    private bool hasTargetLocation;
+    private long lastAnimStamp;
+    private double animOffsetY;
+    private double animVelocityY;
+    private double animOpacity;
+    private double animVelocityOp;
+    private bool dismissing;
+    private bool actionInvoked;
 
     public ReminderToastForm(
         string title,
@@ -164,6 +175,10 @@ public class ReminderToastForm : Form
         BackColor = cardBackColor;
         DoubleBuffered = true;
 
+        animTimer = new Timer();
+        animTimer.Interval = 16;
+        animTimer.Tick += delegate { OnAnimTick(); };
+
         int cardW = Lang.IsEnglish ? S(348) : S(328);
         int padL = S(16);
         int padR = S(14);
@@ -191,7 +206,7 @@ public class ReminderToastForm : Form
             false,
             DpiHelper.ScaleF(5f, dpiScale));
         closeBtn.Bounds = new Rectangle(cardW - S(28), S(7), S(22), S(22));
-        closeBtn.Click += delegate { Close(); };
+        closeBtn.Click += delegate { DismissAnimated(); };
         Controls.Add(closeBtn);
 
         int dotPx = S(8);
@@ -294,6 +309,11 @@ public class ReminderToastForm : Form
                 ToastActionItem captured = act;
                 btn.Click += delegate
                 {
+                    if (actionInvoked)
+                    {
+                        return;
+                    }
+                    actionInvoked = true;
                     try
                     {
                         if (captured.Handler != null)
@@ -305,7 +325,7 @@ public class ReminderToastForm : Form
                     {
                         if (!IsDisposed)
                         {
-                            Close();
+                            DismissAnimated();
                         }
                     }
                 };
@@ -343,6 +363,106 @@ public class ReminderToastForm : Form
     public bool IsDarkTheme
     {
         get { return darkMode; }
+    }
+
+    public void SetTargetLocation(Point loc)
+    {
+        targetLocation = loc;
+        hasTargetLocation = true;
+        if (!Visible)
+        {
+            Location = new Point(loc.X, loc.Y + S(10));
+        }
+        else
+        {
+            Location = new Point(loc.X, loc.Y + (int)Math.Round(animOffsetY));
+        }
+    }
+
+    public void DismissAnimated()
+    {
+        if (dismissing || IsDisposed)
+        {
+            return;
+        }
+        dismissing = true;
+        lastAnimStamp = Stopwatch.GetTimestamp();
+        if (!animTimer.Enabled)
+        {
+            animTimer.Start();
+        }
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        if (!hasTargetLocation)
+        {
+            targetLocation = Location;
+            hasTargetLocation = true;
+        }
+        dismissing = false;
+        animOffsetY = S(10);
+        animVelocityY = 0.0;
+        animOpacity = 0.0;
+        animVelocityOp = 0.0;
+        Opacity = 0.0;
+        Location = new Point(targetLocation.X, targetLocation.Y + S(10));
+        lastAnimStamp = Stopwatch.GetTimestamp();
+        animTimer.Start();
+    }
+
+    private void OnAnimTick()
+    {
+        if (IsDisposed)
+        {
+            animTimer.Stop();
+            return;
+        }
+        long now = Stopwatch.GetTimestamp();
+        double dtSec = (now - lastAnimStamp) / (double)Stopwatch.Frequency;
+        lastAnimStamp = now;
+        if (dtSec < 0.001)
+        {
+            dtSec = 0.001;
+        }
+        else if (dtSec > 0.040)
+        {
+            dtSec = 0.040;
+        }
+
+        if (!dismissing)
+        {
+            NoteOverlay.StepCriticallyDampedSpring(ref animOffsetY, ref animVelocityY, 0.0, 20.0, dtSec);
+            NoteOverlay.StepCriticallyDampedSpring(ref animOpacity, ref animVelocityOp, 1.0, 18.0, dtSec);
+            double op = Math.Max(0.0, Math.Min(1.0, animOpacity));
+            Opacity = op;
+            Location = new Point(targetLocation.X, targetLocation.Y + (int)Math.Round(animOffsetY));
+            if (Math.Abs(animOffsetY) < 0.25 && Math.Abs(animVelocityY) < 1.0 && op > 0.995)
+            {
+                animOffsetY = 0.0;
+                animVelocityY = 0.0;
+                animOpacity = 1.0;
+                animVelocityOp = 0.0;
+                Opacity = 1.0;
+                Location = targetLocation;
+                animTimer.Stop();
+            }
+        }
+        else
+        {
+            double exitTargetY = -S(6);
+            NoteOverlay.StepCriticallyDampedSpring(ref animOffsetY, ref animVelocityY, exitTargetY, 22.0, dtSec);
+            NoteOverlay.StepCriticallyDampedSpring(ref animOpacity, ref animVelocityOp, 0.0, 22.0, dtSec);
+            double op = Math.Max(0.0, Math.Min(1.0, animOpacity));
+            Opacity = op;
+            Location = new Point(targetLocation.X, targetLocation.Y + (int)Math.Round(animOffsetY));
+            if (op < 0.015)
+            {
+                animTimer.Stop();
+                Close();
+            }
+        }
     }
 
     protected override bool ShowWithoutActivation
@@ -422,6 +542,11 @@ public class ReminderToastForm : Form
     {
         if (disposing)
         {
+            if (animTimer != null)
+            {
+                animTimer.Stop();
+                animTimer.Dispose();
+            }
             if (titleFont != null) titleFont.Dispose();
             if (subFont != null) subFont.Dispose();
             if (bodyFont != null) bodyFont.Dispose();

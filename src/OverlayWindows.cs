@@ -43,6 +43,7 @@ public class ClickThroughWindow : Form
 public class NoteTint : ClickThroughWindow
 {
     public const double DefaultIdleOpacity = 0.75;
+    private bool dwmRounded;
 
     public NoteTint()
     {
@@ -55,7 +56,16 @@ public class NoteTint : ClickThroughWindow
         {
             return;
         }
-        if (!UiTheme.ApplyDwmRoundedCorners(Handle))
+        dwmRounded = UiTheme.ApplyDwmRoundedCorners(Handle);
+        if (!dwmRounded)
+        {
+            UiTheme.ApplyFormRegionFallback(this, UiTheme.GetVisualCornerRadius(dpiScale));
+        }
+    }
+
+    public void RefreshRegionFallbackIfNeeded(float dpiScale)
+    {
+        if (!dwmRounded && IsHandleCreated && Width > 0 && Height > 0)
         {
             UiTheme.ApplyFormRegionFallback(this, UiTheme.GetVisualCornerRadius(dpiScale));
         }
@@ -336,13 +346,17 @@ public class NoteOverlay : ClickThroughWindow
     private const byte HoverDarkGhostAlpha = 56;
     private const byte HybridCrossfadeMinAlpha = 24;
     private const double HybridSwitchThreshold = 0.65;
-    private const double FadeOutDurationMs = 180.0;
-    private const double FadeInDurationMs = 220.0;
+    private const double HoverMinScale = 0.960;
+    private const double OmegaOpacityOut = 25.0;
+    private const double OmegaOpacityIn = 13.0;
+    private const double OmegaScaleOut = 24.0;
+    private const double OmegaScaleIn = 14.5;
     private const int IdlePollMs = 40;
     private const int AnimPollMs = 16;
 
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
@@ -351,6 +365,8 @@ public class NoteOverlay : ClickThroughWindow
     private readonly Timer hoverTimer;
     private List<OverlayTaskLayout> items;
     private Rectangle viewport;
+    private Rectangle baseBounds;
+    private Rectangle lastBackdropBounds;
     private Color basePaperColor = Color.FromArgb(253, 251, 212);
     private string fontName;
     private string contrastMode;
@@ -365,15 +381,19 @@ public class NoteOverlay : ClickThroughWindow
 
     private Bitmap cachedTextBitmap;
     private Bitmap cachedHoverDarkTextBitmap;
+    private Bitmap scaledFrameBitmap;
     private bool presentingHoverDarkBitmap;
     private bool forceDarkGlass;
     private bool hoverFadeEnabled = true;
     private double idleBackdropOpacity = DefaultIdleOpacity;
     private double fadeProgress = 0.0;
-    private double animStartProgress = 0.0;
+    private double fadeVelocity = 0.0;
+    private double scaleProgress = 0.0;
+    private double scaleVelocity = 0.0;
+    private double currentScale = 1.0;
+    private double lastPresentedScale = 1.0;
     private double animTargetProgress = 0.0;
-    private long animStartStamp = 0;
-    private double animDurationMs = FadeOutDurationMs;
+    private long lastAnimStamp = 0;
     private bool animating = false;
     private bool lastHovered = false;
     private byte currentTextAlpha = 255;
@@ -484,6 +504,49 @@ public class NoteOverlay : ClickThroughWindow
         get { return fadeProgress; }
     }
 
+    public Rectangle BaseBounds
+    {
+        get { return baseBounds; }
+    }
+
+    public double CurrentScale
+    {
+        get { return currentScale; }
+    }
+
+    public static void StepCriticallyDampedSpring(
+        ref double x,
+        ref double v,
+        double target,
+        double omega,
+        double dtSec)
+    {
+        double x0 = x - target;
+        double c1 = x0;
+        double c2 = v + omega * x0;
+        double exp = Math.Exp(-omega * dtSec);
+        x = target + (c1 + c2 * dtSec) * exp;
+        v = (c2 - omega * (c1 + c2 * dtSec)) * exp;
+    }
+
+    private static double Clamp01(double value)
+    {
+        return value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    }
+
+    private static Rectangle ComputeScaledBounds(Rectangle rect, double scale)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0 || Math.Abs(scale - 1.0) < 0.0005)
+        {
+            return rect;
+        }
+        int w = Math.Max(1, (int)Math.Round(rect.Width * scale));
+        int h = Math.Max(1, (int)Math.Round(rect.Height * scale));
+        int x = rect.X + (rect.Width - w) / 2;
+        int y = rect.Y + (rect.Height - h) / 2;
+        return new Rectangle(x, y, w, h);
+    }
+
     public byte CurrentTextAlpha
     {
         get { return currentTextAlpha; }
@@ -503,14 +566,16 @@ public class NoteOverlay : ClickThroughWindow
 
     public void ApplyFadeImmediateForTest(double progress, bool cursorOnToggle)
     {
-        double clamped = Math.Max(0.0, Math.Min(1.0, progress));
+        double clamped = Clamp01(progress);
         animating = false;
         hoverTimer.Interval = IdlePollMs;
         fadeProgress = clamped;
-        animStartProgress = clamped;
+        fadeVelocity = 0.0;
+        scaleProgress = clamped;
+        scaleVelocity = 0.0;
         animTargetProgress = clamped;
         lastHovered = clamped >= 0.5;
-        ApplyFadeVisuals(cursorOnToggle, false);
+        ApplyFadeVisuals(cursorOnToggle, true);
     }
 
     public void SetBackgroundDarkOverrideForTest(int state)
@@ -631,6 +696,8 @@ public class NoteOverlay : ClickThroughWindow
             idleBackdropOpacity = effectiveOpacity;
         }
         backdrop.SetLiveOpacity(idleBackdropOpacity);
+        baseBounds = bounds;
+        lastBackdropBounds = bounds;
         backdrop.Bounds = bounds;
         Bounds = bounds;
         backdrop.ApplyRoundedShape(scale >= 0.5f ? scale : 1f);
@@ -667,6 +734,12 @@ public class NoteOverlay : ClickThroughWindow
             cachedHoverDarkTextBitmap.Dispose();
             cachedHoverDarkTextBitmap = null;
         }
+        if (scaledFrameBitmap != null &&
+            (scaledFrameBitmap.Width != bounds.Width || scaledFrameBitmap.Height != bounds.Height))
+        {
+            scaledFrameBitmap.Dispose();
+            scaledFrameBitmap = null;
+        }
         cachedTextBitmap = RenderText(forceDarkGlass, false);
         if (IsAutoDarkHybrid())
         {
@@ -674,7 +747,11 @@ public class NoteOverlay : ClickThroughWindow
         }
 
         fadeProgress = 0.0;
-        animStartProgress = 0.0;
+        fadeVelocity = 0.0;
+        scaleProgress = 0.0;
+        scaleVelocity = 0.0;
+        currentScale = 1.0;
+        lastPresentedScale = 1.0;
         animTargetProgress = 0.0;
         animating = false;
         lastHovered = false;
@@ -699,8 +776,7 @@ public class NoteOverlay : ClickThroughWindow
         {
             lastHovered = true;
             animTargetProgress = 1.0;
-            animStartStamp = Stopwatch.GetTimestamp();
-            animDurationMs = FadeOutDurationMs;
+            lastAnimStamp = Stopwatch.GetTimestamp();
             animating = true;
             hoverTimer.Interval = AnimPollMs;
         }
@@ -749,10 +825,7 @@ public class NoteOverlay : ClickThroughWindow
         {
             cachedHoverDarkTextBitmap = RenderText(true, true);
         }
-        Bitmap activeBmp = (presentingHoverDarkBitmap && cachedHoverDarkTextBitmap != null)
-            ? cachedHoverDarkTextBitmap
-            : cachedTextBitmap;
-        LayeredTextSurface.Present(Handle, Bounds, activeBmp, currentTextAlpha);
+        ApplyFadeVisuals(IsCursorOverToggle(), true);
     }
 
     public bool IsOverlayWindow(IntPtr window)
@@ -765,7 +838,11 @@ public class NoteOverlay : ClickThroughWindow
         hoverTimer.Stop();
         animating = false;
         fadeProgress = 0.0;
-        animStartProgress = 0.0;
+        fadeVelocity = 0.0;
+        scaleProgress = 0.0;
+        scaleVelocity = 0.0;
+        currentScale = 1.0;
+        lastPresentedScale = 1.0;
         animTargetProgress = 0.0;
         lastHovered = false;
         presentingHoverDarkBitmap = false;
@@ -786,7 +863,8 @@ public class NoteOverlay : ClickThroughWindow
         {
             return true;
         }
-        return Visible && Bounds.Contains(Cursor.Position);
+        Rectangle hitBounds = (baseBounds.Width > 0 && baseBounds.Height > 0) ? baseBounds : Bounds;
+        return Visible && hitBounds.Contains(Cursor.Position);
     }
 
     private bool IsCursorOverToggle()
@@ -867,20 +945,10 @@ public class NoteOverlay : ClickThroughWindow
             {
                 RefreshDynamicDarkBackground(true);
             }
-            animStartProgress = fadeProgress;
             animTargetProgress = hovered ? 1.0 : 0.0;
-            double dist = Math.Abs(animTargetProgress - animStartProgress);
-            if (dist < 0.001)
+            if (!animating)
             {
-                animating = false;
-                fadeProgress = animTargetProgress;
-                hoverTimer.Interval = IdlePollMs;
-            }
-            else
-            {
-                double fullDur = (animTargetProgress > animStartProgress) ? FadeOutDurationMs : FadeInDurationMs;
-                animDurationMs = Math.Max(40.0, fullDur * dist);
-                animStartStamp = Stopwatch.GetTimestamp();
+                lastAnimStamp = Stopwatch.GetTimestamp();
                 animating = true;
                 hoverTimer.Interval = AnimPollMs;
             }
@@ -892,13 +960,34 @@ public class NoteOverlay : ClickThroughWindow
 
         if (advanceAnimation && animating)
         {
-            double elapsedMs = (Stopwatch.GetTimestamp() - animStartStamp) * 1000.0 / Stopwatch.Frequency;
-            double t = Math.Max(0.0, Math.Min(1.0, elapsedMs / animDurationMs));
-            double eased = 1.0 - (1.0 - t) * (1.0 - t);
-            fadeProgress = animStartProgress + (animTargetProgress - animStartProgress) * eased;
-            if (t >= 1.0)
+            long now = Stopwatch.GetTimestamp();
+            double dtSec = (now - lastAnimStamp) / (double)Stopwatch.Frequency;
+            lastAnimStamp = now;
+            if (dtSec < 0.001)
+            {
+                dtSec = 0.001;
+            }
+            else if (dtSec > 0.040)
+            {
+                dtSec = 0.040;
+            }
+
+            bool fadingOut = (animTargetProgress > 0.5);
+            double omegaOp = fadingOut ? OmegaOpacityOut : OmegaOpacityIn;
+            double omegaSc = fadingOut ? OmegaScaleOut : OmegaScaleIn;
+
+            StepCriticallyDampedSpring(ref fadeProgress, ref fadeVelocity, animTargetProgress, omegaOp, dtSec);
+            StepCriticallyDampedSpring(ref scaleProgress, ref scaleVelocity, animTargetProgress, omegaSc, dtSec);
+
+            if (Math.Abs(fadeProgress - animTargetProgress) < 0.001 &&
+                Math.Abs(fadeVelocity) < 0.005 &&
+                Math.Abs(scaleProgress - animTargetProgress) < 0.001 &&
+                Math.Abs(scaleVelocity) < 0.005)
             {
                 fadeProgress = animTargetProgress;
+                fadeVelocity = 0.0;
+                scaleProgress = animTargetProgress;
+                scaleVelocity = 0.0;
                 animating = false;
                 hoverTimer.Interval = IdlePollMs;
             }
@@ -912,9 +1001,27 @@ public class NoteOverlay : ClickThroughWindow
 
     private void ApplyFadeVisuals(bool cursorOnToggle, bool forceRedraw)
     {
-        double p = Math.Max(0.0, Math.Min(1.0, fadeProgress));
+        double p = Clamp01(fadeProgress);
+        double sp = Clamp01(scaleProgress);
+        currentScale = 1.0 - (1.0 - HoverMinScale) * sp;
+
         double bgOp = idleBackdropOpacity + (HoverBackdropOpacity - idleBackdropOpacity) * p;
         backdrop.SetLiveOpacity(bgOp);
+
+        Rectangle targetBackdrop = ComputeScaledBounds(baseBounds, currentScale);
+        if (targetBackdrop != lastBackdropBounds && backdrop.IsHandleCreated)
+        {
+            SetWindowPos(
+                backdrop.Handle,
+                IntPtr.Zero,
+                targetBackdrop.X,
+                targetBackdrop.Y,
+                targetBackdrop.Width,
+                targetBackdrop.Height,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+            backdrop.RefreshRegionFallbackIfNeeded(dpiScale);
+            lastBackdropBounds = targetBackdrop;
+        }
 
         bool useHoverDark = false;
         byte nextTextAlpha;
@@ -938,16 +1045,51 @@ public class NoteOverlay : ClickThroughWindow
         }
 
         bool bitmapChanged = (useHoverDark != presentingHoverDarkBitmap);
-        if (nextTextAlpha != currentTextAlpha || bitmapChanged || forceRedraw)
+        bool scaleChanged = Math.Abs(currentScale - lastPresentedScale) > 0.0004;
+        if (nextTextAlpha != currentTextAlpha || bitmapChanged || scaleChanged || forceRedraw)
         {
             currentTextAlpha = nextTextAlpha;
             presentingHoverDarkBitmap = useHoverDark;
+            lastPresentedScale = currentScale;
             Bitmap activeBmp = (useHoverDark && cachedHoverDarkTextBitmap != null)
                 ? cachedHoverDarkTextBitmap
                 : cachedTextBitmap;
             if (activeBmp != null && IsHandleCreated && Visible)
             {
-                LayeredTextSurface.Present(Handle, Bounds, activeBmp, currentTextAlpha);
+                Rectangle presentBounds = (baseBounds.Width > 0 && baseBounds.Height > 0) ? baseBounds : Bounds;
+                if (Math.Abs(currentScale - 1.0) < 0.0005)
+                {
+                    LayeredTextSurface.Present(Handle, presentBounds, activeBmp, currentTextAlpha);
+                }
+                else
+                {
+                    if (scaledFrameBitmap == null ||
+                        scaledFrameBitmap.Width != presentBounds.Width ||
+                        scaledFrameBitmap.Height != presentBounds.Height)
+                    {
+                        if (scaledFrameBitmap != null)
+                        {
+                            scaledFrameBitmap.Dispose();
+                        }
+                        scaledFrameBitmap = new Bitmap(
+                            Math.Max(1, presentBounds.Width),
+                            Math.Max(1, presentBounds.Height),
+                            PixelFormat.Format32bppPArgb);
+                    }
+                    using (Graphics sg = Graphics.FromImage(scaledFrameBitmap))
+                    {
+                        sg.Clear(Color.Transparent);
+                        sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        sg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        sg.CompositingQuality = CompositingQuality.HighQuality;
+                        float sw = (float)(presentBounds.Width * currentScale);
+                        float sh = (float)(presentBounds.Height * currentScale);
+                        float dx = (presentBounds.Width - sw) * 0.5f;
+                        float dy = (presentBounds.Height - sh) * 0.5f;
+                        sg.DrawImage(activeBmp, new RectangleF(dx, dy, sw, sh));
+                    }
+                    LayeredTextSurface.Present(Handle, presentBounds, scaledFrameBitmap, currentTextAlpha);
+                }
             }
         }
         toggle.SetDarkTheme(forceDarkGlass || useHoverDark);
@@ -1242,6 +1384,11 @@ public class NoteOverlay : ClickThroughWindow
             {
                 cachedHoverDarkTextBitmap.Dispose();
                 cachedHoverDarkTextBitmap = null;
+            }
+            if (scaledFrameBitmap != null)
+            {
+                scaledFrameBitmap.Dispose();
+                scaledFrameBitmap = null;
             }
             toggle.Dispose();
             backdrop.Dispose();

@@ -1411,7 +1411,7 @@ public class DesktopNotes : ApplicationContext
             }
             int x = work.Right - margin - t.Width;
             int y = bottomY - t.Height;
-            t.Location = new Point(x, Math.Max(work.Top + margin, y));
+            t.SetTargetLocation(new Point(x, Math.Max(work.Top + margin, y)));
             bottomY = y - gap;
         }
     }
