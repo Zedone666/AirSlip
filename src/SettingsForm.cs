@@ -13,6 +13,7 @@ public class SettingsForm : Form
 
     private readonly CheckBox startupCheck;
     private readonly CheckBox muteCheck;
+    private readonly CheckBox hoverFadeCheck;
     private readonly ComboBox defaultColorBox;
     private readonly ComboBox defaultFontBox;
     private readonly List<string> fontFamilies;
@@ -100,6 +101,14 @@ public class SettingsForm : Form
         muteCheck.ForeColor = Color.FromArgb(52, 48, 44);
         muteCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
         Controls.Add(muteCheck);
+        y += S(26);
+
+        hoverFadeCheck = new CheckBox();
+        hoverFadeCheck.Text = "透明穿透时鼠标悬停自动淡化（便于操作下方窗口）";
+        hoverFadeCheck.Checked = !cur.hoverFadeDisabled;
+        hoverFadeCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        hoverFadeCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(hoverFadeCheck);
         y += S(30);
 
         Label colorLbl = new Label();
@@ -172,14 +181,7 @@ public class SettingsForm : Form
         hotkeyBox.KeyDown += OnHotkeyBoxKeyDown;
         Controls.Add(hotkeyBox);
 
-        hotkeyResetBtn = new Button();
-        hotkeyResetBtn.Text = "恢复默认";
-        hotkeyResetBtn.FlatStyle = FlatStyle.Flat;
-        hotkeyResetBtn.FlatAppearance.BorderColor = Color.FromArgb(204, 198, 188);
-        hotkeyResetBtn.BackColor = Color.White;
-        hotkeyResetBtn.ForeColor = Color.FromArgb(56, 52, 46);
-        hotkeyResetBtn.Bounds = new Rectangle(pad + S(248), y, S(78), S(26));
-        hotkeyResetBtn.Cursor = Cursors.Hand;
+        hotkeyResetBtn = CreateFlatButton("恢复默认", pad + S(248), y, S(78), S(26));
         hotkeyResetBtn.Click += delegate
         {
             pendingModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
@@ -272,26 +274,29 @@ public class SettingsForm : Form
         y += S(12);
 
         Label versionLbl = new Label();
-        versionLbl.Text = "桌面便签 v2.9.0.0";
+        versionLbl.Text = "桌面便签 v2.10.0.0";
         versionLbl.Font = hintFont;
         versionLbl.ForeColor = Color.FromArgb(124, 118, 110);
         versionLbl.TextAlign = ContentAlignment.MiddleLeft;
-        versionLbl.Bounds = new Rectangle(pad + S(4), y, S(118), S(28));
+        versionLbl.Bounds = new Rectangle(pad + S(4), y, S(124), S(28));
         Controls.Add(versionLbl);
 
-        logDirBtn = CreateFlatButton("崩溃日志", pad + S(124), y, S(78), S(28));
+        logDirBtn = CreateFlatButton("崩溃日志", pad + S(128), y, S(78), S(28));
         logDirBtn.Click += delegate { app.OpenLogDirectory(); };
         Controls.Add(logDirBtn);
 
-        saveBtn = new Button();
-        saveBtn.Text = "保存设置";
-        saveBtn.FlatStyle = FlatStyle.Flat;
-        saveBtn.FlatAppearance.BorderSize = 0;
-        saveBtn.BackColor = Color.FromArgb(62, 108, 176);
-        saveBtn.ForeColor = Color.White;
-        saveBtn.Cursor = Cursors.Hand;
-        saveBtn.Bounds = new Rectangle(width - pad - S(84), y, S(84), S(28));
-        saveBtn.Click += delegate { OnSaveClicked(); };
+        RoundedButton primarySave = new RoundedButton();
+        primarySave.Text = "保存设置";
+        primarySave.CornerRadius96 = 6f;
+        primarySave.DpiScale = dpiScale;
+        primarySave.FillColor = Color.FromArgb(62, 108, 176);
+        primarySave.HoverColor = Color.FromArgb(50, 92, 156);
+        primarySave.PressedColor = Color.FromArgb(40, 76, 132);
+        primarySave.TextColor = Color.White;
+        primarySave.DrawBorder = false;
+        primarySave.Bounds = new Rectangle(width - pad - S(84), y, S(84), S(28));
+        primarySave.Click += delegate { OnSaveClicked(); };
+        saveBtn = primarySave;
         Controls.Add(saveBtn);
 
         cancelBtn = CreateFlatButton("取消", width - pad - S(84) - S(8) - S(72), y, S(72), S(28));
@@ -322,13 +327,16 @@ public class SettingsForm : Form
 
     private Button CreateFlatButton(string text, int x, int y, int w, int h)
     {
-        Button b = new Button();
+        RoundedButton b = new RoundedButton();
         b.Text = text;
-        b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderColor = Color.FromArgb(204, 198, 188);
-        b.BackColor = Color.White;
-        b.ForeColor = Color.FromArgb(56, 52, 46);
-        b.Cursor = Cursors.Hand;
+        b.CornerRadius96 = 6f;
+        b.DpiScale = dpiScale;
+        b.FillColor = Color.White;
+        b.HoverColor = Color.FromArgb(244, 242, 238);
+        b.PressedColor = Color.FromArgb(234, 231, 224);
+        b.BorderColor = Color.FromArgb(204, 198, 188);
+        b.TextColor = Color.FromArgb(56, 52, 46);
+        b.DrawBorder = true;
         b.Bounds = new Rectangle(x, y, w, h);
         return b;
     }
@@ -522,6 +530,7 @@ public class SettingsForm : Form
         bool hotkeyRegistered;
         app.ApplySettings(
             muteCheck.Checked,
+            hoverFadeCheck.Checked,
             chosenColor,
             chosenFont,
             hotkeyEnabledCheck.Checked,

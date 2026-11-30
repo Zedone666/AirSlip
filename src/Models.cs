@@ -45,6 +45,7 @@ public class Note
 {
     private string idField;
     private string createdAtField;
+    private string titleField;
     private string colorField;
     private string fontFamilyField;
     private double xField;
@@ -52,6 +53,7 @@ public class Note
     private int widthField;
     private bool pinnedField;
     private bool closedField;
+    private bool collapsedField;
     private double overlayOpacityField;
     private string overlayContrastField;
     private bool timerVisibleField;
@@ -71,6 +73,12 @@ public class Note
     {
         get { return createdAtField; }
         set { createdAtField = value; }
+    }
+
+    public string title
+    {
+        get { return titleField; }
+        set { titleField = value; }
     }
 
     public string color
@@ -113,6 +121,12 @@ public class Note
     {
         get { return closedField; }
         set { closedField = value; }
+    }
+
+    public bool collapsed
+    {
+        get { return collapsedField; }
+        set { collapsedField = value; }
     }
 
     public double overlayOpacity
@@ -184,6 +198,7 @@ public class AppSettings
     private int hotkeyModifiersField;
     private int hotkeyKeyField;
     private string customDataDirField;
+    private bool hoverFadeDisabledField;
 
     public bool muteReminders
     {
@@ -225,6 +240,12 @@ public class AppSettings
     {
         get { return customDataDirField; }
         set { customDataDirField = value; }
+    }
+
+    public bool hoverFadeDisabled
+    {
+        get { return hoverFadeDisabledField; }
+        set { hoverFadeDisabledField = value; }
     }
 }
 

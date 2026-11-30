@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -41,20 +42,49 @@ public class ClickThroughWindow : Form
 
 public class NoteTint : ClickThroughWindow
 {
+    public const double DefaultIdleOpacity = 0.75;
+
     public NoteTint()
     {
-        Opacity = 0.34;
+        Opacity = DefaultIdleOpacity;
+    }
+
+    public void ApplyRoundedShape(float dpiScale)
+    {
+        if (!IsHandleCreated || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+        if (!UiTheme.ApplyDwmRoundedCorners(Handle))
+        {
+            UiTheme.ApplyFormRegionFallback(this, UiTheme.GetVisualCornerRadius(dpiScale));
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyRoundedShape(DpiHelper.GetScaleForControl(this));
     }
 
     public void ApplyOpacity(double value)
     {
         if (value <= 0)
         {
-            Opacity = 0.34;
+            Opacity = DefaultIdleOpacity;
             return;
         }
-        double clamped = Math.Max(0.15, Math.Min(0.85, value));
+        double clamped = Math.Max(0.15, Math.Min(0.95, value));
         if (Math.Abs(Opacity - clamped) > 0.001)
+        {
+            Opacity = clamped;
+        }
+    }
+
+    public void SetLiveOpacity(double value)
+    {
+        double clamped = Math.Max(0.03, Math.Min(0.95, value));
+        if (Math.Abs(Opacity - clamped) > 0.002)
         {
             Opacity = clamped;
         }
@@ -72,6 +102,8 @@ public class OverlayToggle : Form
 
     private readonly Action restoreAction;
     private bool hovering;
+    private bool forceHoverHighlight;
+    private byte baseOpacity = 255;
     private bool darkTheme;
     private float scale = 1f;
 
@@ -113,7 +145,15 @@ public class OverlayToggle : Form
 
     public void SetDarkTheme(bool dark)
     {
+        if (darkTheme == dark)
+        {
+            return;
+        }
         darkTheme = dark;
+        if (IsHandleCreated && Visible)
+        {
+            PresentIcon();
+        }
     }
 
     public void TriggerRestore()
@@ -124,15 +164,35 @@ public class OverlayToggle : Form
         }
     }
 
+    public byte CurrentPresentedOpacity
+    {
+        get { return (hovering || forceHoverHighlight) ? (byte)255 : baseOpacity; }
+    }
+
+    public void SetFadeState(byte opacity, bool cursorOverToggle)
+    {
+        if (baseOpacity == opacity && forceHoverHighlight == cursorOverToggle)
+        {
+            return;
+        }
+        baseOpacity = opacity;
+        forceHoverHighlight = cursorOverToggle;
+        if (IsHandleCreated && Visible)
+        {
+            PresentIcon();
+        }
+    }
+
     public void PresentIcon()
     {
         if (!IsHandleCreated || Width <= 0 || Height <= 0)
         {
             return;
         }
+        byte presentedAlpha = (hovering || forceHoverHighlight) ? (byte)255 : baseOpacity;
         using (Bitmap bmp = RenderIcon())
         {
-            LayeredTextSurface.Present(Handle, Bounds, bmp);
+            LayeredTextSurface.Present(Handle, Bounds, bmp, presentedAlpha);
         }
     }
 
@@ -150,7 +210,7 @@ public class OverlayToggle : Form
             float sy = h / 26f;
             float strokeScale = Math.Max(1f, Math.Min(sx, sy));
 
-            if (hovering)
+            if (hovering || forceHoverHighlight)
             {
                 Color pillColor = darkTheme
                     ? Color.FromArgb(215, 34, 38, 48)
@@ -234,9 +294,10 @@ public class OverlayToggle : Form
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (hovering)
+        if (hovering || forceHoverHighlight)
         {
             hovering = false;
+            forceHoverHighlight = false;
             PresentIcon();
         }
     }
@@ -264,6 +325,17 @@ public class OverlayToggle : Form
 
 public class NoteOverlay : ClickThroughWindow
 {
+    public const double DefaultIdleOpacity = NoteTint.DefaultIdleOpacity;
+    private const double HoverBackdropOpacity = 0.05;
+    private const byte HoverTextAlpha = 46;
+    private const byte HoverDarkGhostAlpha = 56;
+    private const byte HybridCrossfadeMinAlpha = 24;
+    private const double HybridSwitchThreshold = 0.65;
+    private const double FadeOutDurationMs = 180.0;
+    private const double FadeInDurationMs = 220.0;
+    private const int IdlePollMs = 40;
+    private const int AnimPollMs = 16;
+
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
@@ -271,6 +343,7 @@ public class NoteOverlay : ClickThroughWindow
 
     private readonly NoteTint backdrop;
     private readonly OverlayToggle toggle;
+    private readonly Timer hoverTimer;
     private List<OverlayTaskLayout> items;
     private Rectangle viewport;
     private Color basePaperColor = Color.FromArgb(253, 251, 212);
@@ -280,8 +353,29 @@ public class NoteOverlay : ClickThroughWindow
     private float dpiScale = 1f;
     private bool hasMoreBelow;
     private string timerHeaderText;
+    private string headerTitleText;
+    private bool collapsedMode;
     private Color timerDotColor = Color.FromArgb(62, 108, 176);
     private Rectangle timerHeaderRect;
+
+    private Bitmap cachedTextBitmap;
+    private Bitmap cachedHoverDarkTextBitmap;
+    private bool presentingHoverDarkBitmap;
+    private bool forceDarkGlass;
+    private bool hoverFadeEnabled = true;
+    private double idleBackdropOpacity = DefaultIdleOpacity;
+    private double fadeProgress = 0.0;
+    private double animStartProgress = 0.0;
+    private double animTargetProgress = 0.0;
+    private long animStartStamp = 0;
+    private double animDurationMs = FadeOutDurationMs;
+    private bool animating = false;
+    private bool lastHovered = false;
+    private byte currentTextAlpha = 255;
+    private int forcedHoverState = -1;
+    private IntPtr lastSampledForeground = IntPtr.Zero;
+    private long lastBgSampleStamp = 0;
+    private int forcedDarkBgState = -1;
 
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(Point point);
@@ -312,6 +406,10 @@ public class NoteOverlay : ClickThroughWindow
         items = new List<OverlayTaskLayout>();
         fontName = "Microsoft YaHei UI";
         contrastMode = "auto";
+
+        hoverTimer = new Timer();
+        hoverTimer.Interval = IdlePollMs;
+        hoverTimer.Tick += delegate { OnHoverTick(); };
     }
 
     public NoteTint Backdrop
@@ -337,6 +435,83 @@ public class NoteOverlay : ClickThroughWindow
     public bool IsDarkBackground
     {
         get { return darkBg; }
+    }
+
+    public bool UsesDarkGlassIdle
+    {
+        get { return forceDarkGlass; }
+    }
+
+    private bool IsAutoDarkHybrid()
+    {
+        return darkBg && !forceDarkGlass;
+    }
+
+    private bool IsShowingHoverDarkGhost()
+    {
+        return IsAutoDarkHybrid() && fadeProgress >= HybridSwitchThreshold;
+    }
+
+    public float DpiScale
+    {
+        get { return dpiScale; }
+    }
+
+    public bool HoverFadeEnabled
+    {
+        get { return hoverFadeEnabled; }
+        set
+        {
+            if (hoverFadeEnabled == value)
+            {
+                return;
+            }
+            hoverFadeEnabled = value;
+            if (Visible && IsHandleCreated)
+            {
+                EvaluateHoverState(true);
+            }
+        }
+    }
+
+    public double CurrentFadeProgress
+    {
+        get { return fadeProgress; }
+    }
+
+    public byte CurrentTextAlpha
+    {
+        get { return currentTextAlpha; }
+    }
+
+    public void SetHoverOverrideForTest(int state)
+    {
+        forcedHoverState = state;
+        if (state == 0)
+        {
+            ApplyFadeImmediateForTest(0.0, false);
+            lastHovered = false;
+            return;
+        }
+        EvaluateHoverState(false);
+    }
+
+    public void ApplyFadeImmediateForTest(double progress, bool cursorOnToggle)
+    {
+        double clamped = Math.Max(0.0, Math.Min(1.0, progress));
+        animating = false;
+        hoverTimer.Interval = IdlePollMs;
+        fadeProgress = clamped;
+        animStartProgress = clamped;
+        animTargetProgress = clamped;
+        lastHovered = clamped >= 0.5;
+        ApplyFadeVisuals(cursorOnToggle, false);
+    }
+
+    public void SetBackgroundDarkOverrideForTest(int state)
+    {
+        forcedDarkBgState = state;
+        RefreshDynamicDarkBackground(true);
     }
 
     private static Color BlendColor(Color a, Color b, double weightB)
@@ -394,33 +569,79 @@ public class NoteOverlay : ClickThroughWindow
         Color timerAccent,
         Rectangle timerArea)
     {
+        Display(
+            bounds,
+            toggleBounds,
+            paperColor,
+            fontFamily,
+            contrast,
+            darkBackground,
+            opacity,
+            scale,
+            layouts,
+            area,
+            moreBelow,
+            timerText,
+            timerAccent,
+            timerArea,
+            null,
+            false);
+    }
+
+    public void Display(
+        Rectangle bounds,
+        Rectangle toggleBounds,
+        Color paperColor,
+        string fontFamily,
+        string contrast,
+        bool darkBackground,
+        double opacity,
+        float scale,
+        List<OverlayTaskLayout> layouts,
+        Rectangle area,
+        bool moreBelow,
+        string timerText,
+        Color timerAccent,
+        Rectangle timerArea,
+        string titleText,
+        bool collapsed)
+    {
         IntPtr previousForeground = GetForegroundWindow();
 
         basePaperColor = paperColor;
         darkBg = darkBackground;
-        double effectiveOpacity = opacity > 0 ? opacity : 0.34;
-        if (darkBg)
+        contrastMode = (contrast == "light" || contrast == "force-dark") ? contrast : "auto";
+        forceDarkGlass = (contrastMode == "light");
+        double effectiveOpacity = opacity > 0
+            ? Math.Max(0.15, Math.Min(0.95, opacity))
+            : DefaultIdleOpacity;
+        if (forceDarkGlass)
         {
             backdrop.BackColor = BlendColor(Color.FromArgb(16, 18, 24), paperColor, 0.14);
-            backdrop.ApplyOpacity(Math.Min(0.85, effectiveOpacity + 0.22));
+            idleBackdropOpacity = Math.Min(0.90, effectiveOpacity + 0.08);
         }
         else
         {
             backdrop.BackColor = paperColor;
-            backdrop.ApplyOpacity(effectiveOpacity);
+            idleBackdropOpacity = effectiveOpacity;
         }
+        backdrop.SetLiveOpacity(idleBackdropOpacity);
         backdrop.Bounds = bounds;
         Bounds = bounds;
+        backdrop.ApplyRoundedShape(scale >= 0.5f ? scale : 1f);
 
         items = layouts ?? new List<OverlayTaskLayout>();
         fontName = string.IsNullOrEmpty(fontFamily) ? "Microsoft YaHei UI" : fontFamily;
-        contrastMode = (contrast == "light" || contrast == "force-dark") ? contrast : "auto";
         dpiScale = scale >= 0.5f ? scale : 1f;
         viewport = area;
         hasMoreBelow = moreBelow;
         timerHeaderText = timerText;
         timerDotColor = timerAccent.IsEmpty ? Color.FromArgb(62, 108, 176) : timerAccent;
         timerHeaderRect = timerArea;
+        headerTitleText = titleText;
+        collapsedMode = collapsed;
+        lastSampledForeground = previousForeground;
+        lastBgSampleStamp = Stopwatch.GetTimestamp();
 
         if (!backdrop.Visible)
         {
@@ -431,19 +652,57 @@ public class NoteOverlay : ClickThroughWindow
             Show();
         }
 
-        using (Bitmap textSurface = RenderText())
+        if (cachedTextBitmap != null)
         {
-            LayeredTextSurface.Present(Handle, bounds, textSurface);
+            cachedTextBitmap.Dispose();
+            cachedTextBitmap = null;
         }
+        if (cachedHoverDarkTextBitmap != null)
+        {
+            cachedHoverDarkTextBitmap.Dispose();
+            cachedHoverDarkTextBitmap = null;
+        }
+        cachedTextBitmap = RenderText(forceDarkGlass, false);
+        if (IsAutoDarkHybrid())
+        {
+            cachedHoverDarkTextBitmap = RenderText(true, true);
+        }
+
+        fadeProgress = 0.0;
+        animStartProgress = 0.0;
+        animTargetProgress = 0.0;
+        animating = false;
+        lastHovered = false;
+        presentingHoverDarkBitmap = false;
+        currentTextAlpha = 255;
+
+        LayeredTextSurface.Present(Handle, bounds, cachedTextBitmap, currentTextAlpha);
 
         toggle.Bounds = toggleBounds;
         toggle.SetScale(dpiScale);
-        toggle.SetDarkTheme(darkBg);
+        toggle.SetDarkTheme(forceDarkGlass);
+        bool cursorOnToggle = IsCursorOverToggle();
+        toggle.SetFadeState(currentTextAlpha, cursorOnToggle);
         if (!toggle.Visible)
         {
             toggle.Show();
         }
         toggle.PresentIcon();
+
+        if (hoverFadeEnabled && IsCursorOverOverlay())
+        {
+            lastHovered = true;
+            animTargetProgress = 1.0;
+            animStartStamp = Stopwatch.GetTimestamp();
+            animDurationMs = FadeOutDurationMs;
+            animating = true;
+            hoverTimer.Interval = AnimPollMs;
+        }
+        else
+        {
+            hoverTimer.Interval = IdlePollMs;
+        }
+        hoverTimer.Start();
 
         IntPtr currentForeground = GetForegroundWindow();
         if (previousForeground != IntPtr.Zero &&
@@ -469,10 +728,25 @@ public class NoteOverlay : ClickThroughWindow
         {
             return;
         }
-        using (Bitmap textSurface = RenderText())
+        if (cachedTextBitmap != null)
         {
-            LayeredTextSurface.Present(Handle, Bounds, textSurface);
+            cachedTextBitmap.Dispose();
+            cachedTextBitmap = null;
         }
+        if (cachedHoverDarkTextBitmap != null)
+        {
+            cachedHoverDarkTextBitmap.Dispose();
+            cachedHoverDarkTextBitmap = null;
+        }
+        cachedTextBitmap = RenderText(forceDarkGlass, false);
+        if (IsAutoDarkHybrid())
+        {
+            cachedHoverDarkTextBitmap = RenderText(true, true);
+        }
+        Bitmap activeBmp = (presentingHoverDarkBitmap && cachedHoverDarkTextBitmap != null)
+            ? cachedHoverDarkTextBitmap
+            : cachedTextBitmap;
+        LayeredTextSurface.Present(Handle, Bounds, activeBmp, currentTextAlpha);
     }
 
     public bool IsOverlayWindow(IntPtr window)
@@ -482,12 +756,205 @@ public class NoteOverlay : ClickThroughWindow
 
     public void HideOverlay()
     {
+        hoverTimer.Stop();
+        animating = false;
+        fadeProgress = 0.0;
+        animStartProgress = 0.0;
+        animTargetProgress = 0.0;
+        lastHovered = false;
+        presentingHoverDarkBitmap = false;
+        currentTextAlpha = 255;
+
         toggle.Hide();
         Hide();
         backdrop.Hide();
     }
 
+    private bool IsCursorOverOverlay()
+    {
+        if (forcedHoverState == 0)
+        {
+            return false;
+        }
+        if (forcedHoverState >= 1)
+        {
+            return true;
+        }
+        return Visible && Bounds.Contains(Cursor.Position);
+    }
+
+    private bool IsCursorOverToggle()
+    {
+        if (forcedHoverState == 2)
+        {
+            return true;
+        }
+        if (forcedHoverState == 0 || forcedHoverState == 1)
+        {
+            return false;
+        }
+        return toggle.Visible && toggle.Bounds.Contains(Cursor.Position);
+    }
+
+    private void OnHoverTick()
+    {
+        if (!Visible || IsDisposed)
+        {
+            hoverTimer.Stop();
+            return;
+        }
+        EvaluateHoverState(true);
+    }
+
+    private void RefreshDynamicDarkBackground(bool forceNow)
+    {
+        if (contrastMode != "auto")
+        {
+            return;
+        }
+        bool nextDark;
+        if (forcedDarkBgState >= 0)
+        {
+            nextDark = (forcedDarkBgState == 1);
+        }
+        else
+        {
+            IntPtr fg = GetForegroundWindow();
+            double elapsedMs = lastBgSampleStamp > 0
+                ? (Stopwatch.GetTimestamp() - lastBgSampleStamp) * 1000.0 / Stopwatch.Frequency
+                : 999999.0;
+            if (!forceNow && fg == lastSampledForeground && elapsedMs < 500.0)
+            {
+                return;
+            }
+            lastSampledForeground = fg;
+            lastBgSampleStamp = Stopwatch.GetTimestamp();
+            nextDark = DpiHelper.IsDarkBackgroundAround(Bounds);
+        }
+
+        if (nextDark == darkBg)
+        {
+            return;
+        }
+        darkBg = nextDark;
+        if (cachedHoverDarkTextBitmap != null)
+        {
+            cachedHoverDarkTextBitmap.Dispose();
+            cachedHoverDarkTextBitmap = null;
+        }
+        if (IsAutoDarkHybrid())
+        {
+            cachedHoverDarkTextBitmap = RenderText(true, true);
+        }
+        ApplyFadeVisuals(IsCursorOverToggle(), true);
+    }
+
+    private void EvaluateHoverState(bool advanceAnimation)
+    {
+        bool hovered = hoverFadeEnabled && IsCursorOverOverlay();
+        bool cursorOnToggle = IsCursorOverToggle();
+
+        if (hovered != lastHovered)
+        {
+            lastHovered = hovered;
+            if (hovered)
+            {
+                RefreshDynamicDarkBackground(true);
+            }
+            animStartProgress = fadeProgress;
+            animTargetProgress = hovered ? 1.0 : 0.0;
+            double dist = Math.Abs(animTargetProgress - animStartProgress);
+            if (dist < 0.001)
+            {
+                animating = false;
+                fadeProgress = animTargetProgress;
+                hoverTimer.Interval = IdlePollMs;
+            }
+            else
+            {
+                double fullDur = (animTargetProgress > animStartProgress) ? FadeOutDurationMs : FadeInDurationMs;
+                animDurationMs = Math.Max(40.0, fullDur * dist);
+                animStartStamp = Stopwatch.GetTimestamp();
+                animating = true;
+                hoverTimer.Interval = AnimPollMs;
+            }
+        }
+        else if (hovered)
+        {
+            RefreshDynamicDarkBackground(false);
+        }
+
+        if (advanceAnimation && animating)
+        {
+            double elapsedMs = (Stopwatch.GetTimestamp() - animStartStamp) * 1000.0 / Stopwatch.Frequency;
+            double t = Math.Max(0.0, Math.Min(1.0, elapsedMs / animDurationMs));
+            double eased = 1.0 - (1.0 - t) * (1.0 - t);
+            fadeProgress = animStartProgress + (animTargetProgress - animStartProgress) * eased;
+            if (t >= 1.0)
+            {
+                fadeProgress = animTargetProgress;
+                animating = false;
+                hoverTimer.Interval = IdlePollMs;
+            }
+            ApplyFadeVisuals(cursorOnToggle, false);
+        }
+        else
+        {
+            toggle.SetFadeState(currentTextAlpha, cursorOnToggle);
+        }
+    }
+
+    private void ApplyFadeVisuals(bool cursorOnToggle, bool forceRedraw)
+    {
+        double p = Math.Max(0.0, Math.Min(1.0, fadeProgress));
+        double bgOp = idleBackdropOpacity + (HoverBackdropOpacity - idleBackdropOpacity) * p;
+        backdrop.SetLiveOpacity(bgOp);
+
+        bool useHoverDark = false;
+        byte nextTextAlpha;
+        if (IsAutoDarkHybrid())
+        {
+            if (p < HybridSwitchThreshold)
+            {
+                double t1 = p / HybridSwitchThreshold;
+                nextTextAlpha = (byte)Math.Round(255.0 + (HybridCrossfadeMinAlpha - 255.0) * t1);
+            }
+            else
+            {
+                useHoverDark = true;
+                double t2 = (p - HybridSwitchThreshold) / (1.0 - HybridSwitchThreshold);
+                nextTextAlpha = (byte)Math.Round(HybridCrossfadeMinAlpha + (HoverDarkGhostAlpha - HybridCrossfadeMinAlpha) * t2);
+            }
+        }
+        else
+        {
+            nextTextAlpha = (byte)Math.Round(255.0 + (HoverTextAlpha - 255.0) * p);
+        }
+
+        bool bitmapChanged = (useHoverDark != presentingHoverDarkBitmap);
+        if (nextTextAlpha != currentTextAlpha || bitmapChanged || forceRedraw)
+        {
+            currentTextAlpha = nextTextAlpha;
+            presentingHoverDarkBitmap = useHoverDark;
+            Bitmap activeBmp = (useHoverDark && cachedHoverDarkTextBitmap != null)
+                ? cachedHoverDarkTextBitmap
+                : cachedTextBitmap;
+            if (activeBmp != null && IsHandleCreated && Visible)
+            {
+                LayeredTextSurface.Present(Handle, Bounds, activeBmp, currentTextAlpha);
+            }
+        }
+        toggle.SetDarkTheme(forceDarkGlass || useHoverDark);
+        toggle.SetFadeState(currentTextAlpha, cursorOnToggle);
+    }
+
     public Bitmap RenderText()
+    {
+        bool ghost = IsShowingHoverDarkGhost();
+        return RenderText(forceDarkGlass || ghost, ghost);
+    }
+
+    private Bitmap RenderText(bool lightOnDark, bool ghostBorderBoost)
     {
         int w = Math.Max(1, Width);
         int h = Math.Max(1, Height);
@@ -497,7 +964,6 @@ public class NoteOverlay : ClickThroughWindow
         float timerPx = 9.2f * 96f * dpiScale / 72f;
         float badgePx = 8.2f * 96f * dpiScale / 72f;
         float glyphPx = 10.5f * 96f * dpiScale / 72f;
-        bool lightOnDark = darkBg;
 
         Color haloColor = lightOnDark
             ? Color.FromArgb(190, 6, 8, 12)
@@ -546,6 +1012,26 @@ public class NoteOverlay : ClickThroughWindow
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
+            if (lightOnDark)
+            {
+                float radius = UiTheme.GetVisualCornerRadius(dpiScale);
+                float stroke = Math.Max(1f, DpiHelper.ScaleF(1.05f, dpiScale));
+                float inset = stroke * 0.5f + 0.25f;
+                RectangleF borderRect = new RectangleF(
+                    inset,
+                    inset,
+                    Math.Max(1f, w - inset * 2f),
+                    Math.Max(1f, h - inset * 2f));
+                Color borderColor = ghostBorderBoost
+                    ? Color.FromArgb(220, 226, 232, 244)
+                    : Color.FromArgb(92, 226, 232, 244);
+                using (GraphicsPath borderPath = UiTheme.CreateRoundedRect(borderRect.X, borderRect.Y, borderRect.Width, borderRect.Height, radius))
+                using (Pen borderPen = new Pen(borderColor, stroke))
+                {
+                    g.DrawPath(borderPen, borderPath);
+                }
+            }
+
             int haloShift = Math.Max(1, (int)Math.Floor(dpiScale));
             Point[] offsets = lightOnDark
                 ? new Point[]
@@ -562,13 +1048,33 @@ public class NoteOverlay : ClickThroughWindow
             textFormat.FormatFlags = StringFormatFlags.LineLimit;
             textFormat.Trimming = StringTrimming.EllipsisCharacter;
 
-            if (!string.IsNullOrWhiteSpace(timerHeaderText) && timerHeaderRect.Width > 0 && timerHeaderRect.Height > 0)
+            bool hasHeaderTimer = !string.IsNullOrWhiteSpace(timerHeaderText);
+            bool hasHeaderTitle = !string.IsNullOrWhiteSpace(headerTitleText);
+            if ((hasHeaderTimer || hasHeaderTitle) && timerHeaderRect.Width > 0 && timerHeaderRect.Height > 0)
             {
-                float dotSize = DpiHelper.ScaleF(6.5f, dpiScale);
-                float dotY = timerHeaderRect.Top + (timerHeaderRect.Height - dotSize) / 2f;
-                g.FillEllipse(dotBrush, timerHeaderRect.Left + 1f, dotY, dotSize, dotSize);
+                float textLeft = timerHeaderRect.Left;
+                string combinedHeader;
+                if (hasHeaderTimer && hasHeaderTitle)
+                {
+                    float dotSize = DpiHelper.ScaleF(6.5f, dpiScale);
+                    float dotY = timerHeaderRect.Top + (timerHeaderRect.Height - dotSize) / 2f;
+                    g.FillEllipse(dotBrush, timerHeaderRect.Left + 1f, dotY, dotSize, dotSize);
+                    textLeft = timerHeaderRect.Left + dotSize + DpiHelper.ScaleF(5f, dpiScale);
+                    combinedHeader = timerHeaderText + " · " + headerTitleText;
+                }
+                else if (hasHeaderTimer)
+                {
+                    float dotSize = DpiHelper.ScaleF(6.5f, dpiScale);
+                    float dotY = timerHeaderRect.Top + (timerHeaderRect.Height - dotSize) / 2f;
+                    g.FillEllipse(dotBrush, timerHeaderRect.Left + 1f, dotY, dotSize, dotSize);
+                    textLeft = timerHeaderRect.Left + dotSize + DpiHelper.ScaleF(5f, dpiScale);
+                    combinedHeader = timerHeaderText;
+                }
+                else
+                {
+                    combinedHeader = headerTitleText;
+                }
 
-                float textLeft = timerHeaderRect.Left + dotSize + DpiHelper.ScaleF(5f, dpiScale);
                 float textW = Math.Max(10f, timerHeaderRect.Right - textLeft);
                 RectangleF headerRect = new RectangleF(textLeft, timerHeaderRect.Top, textW, timerHeaderRect.Height);
                 using (StringFormat headerFmt = new StringFormat(StringFormat.GenericDefault))
@@ -580,10 +1086,15 @@ public class NoteOverlay : ClickThroughWindow
                     {
                         RectangleF shiftedHeader = headerRect;
                         shiftedHeader.Offset(offsets[k].X, offsets[k].Y);
-                        g.DrawString(timerHeaderText, timerFont, haloBrush, shiftedHeader, headerFmt);
+                        g.DrawString(combinedHeader, timerFont, haloBrush, shiftedHeader, headerFmt);
                     }
-                    g.DrawString(timerHeaderText, timerFont, activeBrush, headerRect, headerFmt);
+                    g.DrawString(combinedHeader, timerFont, activeBrush, headerRect, headerFmt);
                 }
+            }
+
+            if (collapsedMode)
+            {
+                return bmp;
             }
 
             g.SetClip(viewport);
@@ -713,6 +1224,18 @@ public class NoteOverlay : ClickThroughWindow
         base.Dispose(disposing);
         if (disposing)
         {
+            hoverTimer.Stop();
+            hoverTimer.Dispose();
+            if (cachedTextBitmap != null)
+            {
+                cachedTextBitmap.Dispose();
+                cachedTextBitmap = null;
+            }
+            if (cachedHoverDarkTextBitmap != null)
+            {
+                cachedHoverDarkTextBitmap.Dispose();
+                cachedHoverDarkTextBitmap = null;
+            }
             toggle.Dispose();
             backdrop.Dispose();
         }
@@ -781,6 +1304,11 @@ public static class LayeredTextSurface
 
     public static void Present(IntPtr window, Rectangle bounds, Bitmap image)
     {
+        Present(window, bounds, image, 255);
+    }
+
+    public static void Present(IntPtr window, Rectangle bounds, Bitmap image, byte opacity)
+    {
         IntPtr memDc = CreateCompatibleDC(IntPtr.Zero);
         if (memDc == IntPtr.Zero)
         {
@@ -834,7 +1362,7 @@ public static class LayeredTextSurface
             Point dest = bounds.Location;
             Size size = bounds.Size;
             Blend blend = new Blend();
-            blend.Opacity = 255;
+            blend.Opacity = opacity;
             blend.AlphaFormat = 1;
 
             if (!UpdateLayeredWindow(window, IntPtr.Zero, ref dest, ref size, memDc, ref source, 0, ref blend, 2))

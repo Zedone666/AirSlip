@@ -9,6 +9,7 @@ public class PaperButton : Button
     private bool hovering;
     private bool lockedField;
     private float scale = 1f;
+    private Color clearColorField = Color.Empty;
 
     public PaperButton(string kind)
     {
@@ -27,6 +28,12 @@ public class PaperButton : Button
     {
         get { return lockedField; }
         set { lockedField = value; }
+    }
+
+    public Color ClearColor
+    {
+        get { return clearColorField; }
+        set { clearColorField = value; Invalidate(); }
     }
 
     public void ApplyScale(float newScale)
@@ -68,8 +75,12 @@ public class PaperButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        Color bg = Parent != null ? Parent.BackColor : BackColor;
+        Color bg = !clearColorField.IsEmpty
+            ? clearColorField
+            : (Parent != null ? Parent.BackColor : BackColor);
         g.Clear(bg);
+
+        g.SmoothingMode = SmoothingMode.AntiAlias;
 
         bool isDangerHover = hovering && (kind == "close" || kind == "delete-task");
         bool isActiveLocked = Locked && (kind == "pin" || kind == "timer" || kind == "remind");
@@ -97,13 +108,13 @@ public class PaperButton : Button
                 fillColor = Color.FromArgb(25, 60, 52, 40);
             }
 
+            float radius = DpiHelper.ScaleF((kind == "delete-task" || kind == "remind") ? 4.5f : 6f, scale);
+            using (GraphicsPath fillPath = UiTheme.CreateRoundedRect(2f, 1.5f, Math.Max(1f, Width - 4f), Math.Max(1f, Height - 3f), radius))
             using (SolidBrush brush = new SolidBrush(fillColor))
             {
-                g.FillRectangle(brush, 2, 1, Math.Max(1, Width - 4), Math.Max(1, Height - 2));
+                g.FillPath(brush, fillPath);
             }
         }
-
-        g.SmoothingMode = SmoothingMode.AntiAlias;
         Color strokeColor;
         if ((isActiveLocked && kind != "remind") || isDangerHover)
         {

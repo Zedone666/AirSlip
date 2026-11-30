@@ -33,7 +33,7 @@ public class ReminderDialog : Form
         Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular);
 
         int pad = S(16);
-        int width = S(356);
+        int width = S(404);
         int innerW = width - pad * 2;
         int y = pad;
 
@@ -57,32 +57,28 @@ public class ReminderDialog : Form
         Controls.Add(quickTitle);
         y += S(22);
 
-        FlowLayoutPanel presets = new FlowLayoutPanel();
-        presets.Bounds = new Rectangle(pad, y, innerW, S(30));
-        presets.WrapContents = false;
-        presets.Margin = Padding.Empty;
-        presets.Padding = Padding.Empty;
-
-        string[] presetLabels = new string[] { "10分钟后", "30分钟后", "1小时后", "下一整点", "明早09:00" };
+        string[] presetLabels = new string[] { "10分钟后", "30分钟后", "1小时后", "下一整点", "明早 09:00" };
+        int presetW = S(70);
+        int presetGap = S(5);
         for (int i = 0; i < presetLabels.Length; i++)
         {
             int idx = i;
-            Button b = new Button();
+            RoundedButton b = new RoundedButton();
             b.Text = presetLabels[i];
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = Color.FromArgb(214, 208, 198);
-            b.FlatAppearance.BorderSize = 1;
-            b.BackColor = Color.White;
-            b.ForeColor = Color.FromArgb(52, 48, 42);
+            b.CornerRadius96 = 6f;
+            b.DpiScale = dpiScale;
+            b.FillColor = Color.White;
+            b.HoverColor = Color.FromArgb(244, 242, 238);
+            b.PressedColor = Color.FromArgb(232, 229, 222);
+            b.BorderColor = Color.FromArgb(210, 204, 194);
+            b.TextColor = Color.FromArgb(52, 48, 42);
+            b.DrawBorder = true;
             b.Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
-            b.Size = new Size(S(62), S(26));
-            b.Margin = new Padding(0, 0, S(3), 0);
-            b.Cursor = Cursors.Hand;
+            b.Bounds = new Rectangle(pad + i * (presetW + presetGap), y, presetW, S(28));
             b.Click += delegate { ApplyPreset(idx); };
-            presets.Controls.Add(b);
+            Controls.Add(b);
         }
-        Controls.Add(presets);
-        y += S(38);
+        y += S(40);
 
         Label timeTitle = new Label();
         timeTitle.Text = "提醒日期与时间";
@@ -152,32 +148,40 @@ public class ReminderDialog : Form
             repeatBox.SelectedIndex = 0;
         }
 
-        clearButton = new Button();
-        clearButton.Text = "清除提醒";
-        clearButton.Enabled = hasExisting;
-        clearButton.FlatStyle = FlatStyle.Flat;
-        clearButton.FlatAppearance.BorderColor = Color.FromArgb(214, 180, 176);
-        clearButton.ForeColor = hasExisting ? Color.FromArgb(170, 56, 52) : Color.Gray;
-        clearButton.BackColor = Color.White;
-        clearButton.Bounds = new Rectangle(pad, y, S(86), S(30));
-        clearButton.Cursor = Cursors.Hand;
-        clearButton.Click += delegate
+        RoundedButton clearRb = new RoundedButton();
+        clearRb.Text = "清除提醒";
+        clearRb.Enabled = hasExisting;
+        clearRb.CornerRadius96 = 6f;
+        clearRb.DpiScale = dpiScale;
+        clearRb.FillColor = Color.White;
+        clearRb.HoverColor = Color.FromArgb(254, 242, 242);
+        clearRb.PressedColor = Color.FromArgb(248, 228, 228);
+        clearRb.BorderColor = Color.FromArgb(214, 180, 176);
+        clearRb.TextColor = Color.FromArgb(170, 56, 52);
+        clearRb.DisabledBackColor = Color.FromArgb(246, 245, 242);
+        clearRb.DisabledTextColor = Color.Gray;
+        clearRb.DrawBorder = true;
+        clearRb.Bounds = new Rectangle(pad, y, S(86), S(30));
+        clearRb.Click += delegate
         {
             clearedField = true;
             DialogResult = DialogResult.OK;
             Close();
         };
+        clearButton = clearRb;
         Controls.Add(clearButton);
 
-        saveButton = new Button();
-        saveButton.Text = "保存";
-        saveButton.FlatStyle = FlatStyle.Flat;
-        saveButton.FlatAppearance.BorderSize = 0;
-        saveButton.BackColor = Color.FromArgb(62, 108, 176);
-        saveButton.ForeColor = Color.White;
-        saveButton.Bounds = new Rectangle(width - pad - S(76), y, S(76), S(30));
-        saveButton.Cursor = Cursors.Hand;
-        saveButton.Click += delegate
+        RoundedButton saveRb = new RoundedButton();
+        saveRb.Text = "保存";
+        saveRb.CornerRadius96 = 6f;
+        saveRb.DpiScale = dpiScale;
+        saveRb.FillColor = Color.FromArgb(62, 108, 176);
+        saveRb.HoverColor = Color.FromArgb(50, 92, 156);
+        saveRb.PressedColor = Color.FromArgb(40, 76, 132);
+        saveRb.TextColor = Color.White;
+        saveRb.DrawBorder = false;
+        saveRb.Bounds = new Rectangle(width - pad - S(76), y, S(76), S(30));
+        saveRb.Click += delegate
         {
             DateTime d = datePicker.Value;
             DateTime t = timePicker.Value;
@@ -187,21 +191,26 @@ public class ReminderDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
+        saveButton = saveRb;
         Controls.Add(saveButton);
 
-        cancelButton = new Button();
-        cancelButton.Text = "取消";
-        cancelButton.FlatStyle = FlatStyle.Flat;
-        cancelButton.FlatAppearance.BorderColor = Color.FromArgb(204, 198, 188);
-        cancelButton.BackColor = Color.White;
-        cancelButton.ForeColor = Color.FromArgb(56, 52, 46);
-        cancelButton.Bounds = new Rectangle(width - pad - S(76) - S(8) - S(72), y, S(72), S(30));
-        cancelButton.Cursor = Cursors.Hand;
-        cancelButton.Click += delegate
+        RoundedButton cancelRb = new RoundedButton();
+        cancelRb.Text = "取消";
+        cancelRb.CornerRadius96 = 6f;
+        cancelRb.DpiScale = dpiScale;
+        cancelRb.FillColor = Color.White;
+        cancelRb.HoverColor = Color.FromArgb(244, 242, 238);
+        cancelRb.PressedColor = Color.FromArgb(232, 229, 222);
+        cancelRb.BorderColor = Color.FromArgb(204, 198, 188);
+        cancelRb.TextColor = Color.FromArgb(56, 52, 46);
+        cancelRb.DrawBorder = true;
+        cancelRb.Bounds = new Rectangle(width - pad - S(76) - S(8) - S(72), y, S(72), S(30));
+        cancelRb.Click += delegate
         {
             DialogResult = DialogResult.Cancel;
             Close();
         };
+        cancelButton = cancelRb;
         Controls.Add(cancelButton);
 
         AcceptButton = saveButton;
@@ -353,14 +362,16 @@ public class TimerConfigDialog : Form
         Controls.Add(secondInput);
         y += S(42);
 
-        Button okBtn = new Button();
+        RoundedButton okBtn = new RoundedButton();
         okBtn.Text = "确定";
-        okBtn.FlatStyle = FlatStyle.Flat;
-        okBtn.FlatAppearance.BorderSize = 0;
-        okBtn.BackColor = Color.FromArgb(62, 108, 176);
-        okBtn.ForeColor = Color.White;
+        okBtn.CornerRadius96 = 6f;
+        okBtn.DpiScale = dpiScale;
+        okBtn.FillColor = Color.FromArgb(62, 108, 176);
+        okBtn.HoverColor = Color.FromArgb(50, 92, 156);
+        okBtn.PressedColor = Color.FromArgb(40, 76, 132);
+        okBtn.TextColor = Color.White;
+        okBtn.DrawBorder = false;
         okBtn.Bounds = new Rectangle(width - pad - S(72), y, S(72), S(28));
-        okBtn.Cursor = Cursors.Hand;
         okBtn.Click += delegate
         {
             if (!isPomodoro && ((int)firstInput.Value * 60 + (int)secondInput.Value) <= 0)
@@ -373,14 +384,17 @@ public class TimerConfigDialog : Form
         };
         Controls.Add(okBtn);
 
-        Button cancelBtn = new Button();
+        RoundedButton cancelBtn = new RoundedButton();
         cancelBtn.Text = "取消";
-        cancelBtn.FlatStyle = FlatStyle.Flat;
-        cancelBtn.FlatAppearance.BorderColor = Color.FromArgb(204, 198, 188);
-        cancelBtn.BackColor = Color.White;
-        cancelBtn.ForeColor = Color.FromArgb(56, 52, 46);
+        cancelBtn.CornerRadius96 = 6f;
+        cancelBtn.DpiScale = dpiScale;
+        cancelBtn.FillColor = Color.White;
+        cancelBtn.HoverColor = Color.FromArgb(244, 242, 238);
+        cancelBtn.PressedColor = Color.FromArgb(232, 229, 222);
+        cancelBtn.BorderColor = Color.FromArgb(204, 198, 188);
+        cancelBtn.TextColor = Color.FromArgb(56, 52, 46);
+        cancelBtn.DrawBorder = true;
         cancelBtn.Bounds = new Rectangle(width - pad - S(72) - S(8) - S(72), y, S(72), S(28));
-        cancelBtn.Cursor = Cursors.Hand;
         cancelBtn.Click += delegate
         {
             DialogResult = DialogResult.Cancel;

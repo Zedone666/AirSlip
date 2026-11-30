@@ -2,27 +2,37 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Text;
 using System.Windows.Forms;
 
 public class Paper : Form
 {
+    private class DeletedTaskEntry
+    {
+        public TaskItem Task;
+        public int Index;
+    }
+
     public const int DefaultWidth96 = 255;
     public const int MinWidth96 = 200;
     public const int MaxWidth96 = 640;
     public const int MinimumPaperHeight96 = 124;
     public const int TopBarHeight96 = 34;
-    public const int TimerBarHeight96 = 34;
+    public const int TimerBarHeight96 = 38;
     public const int MinRowHeight96 = 44;
     public const int RowGap96 = 2;
 
-    private const int UndoBarHeight96 = 28;
+    private const int UndoBarHeight96 = 32;
 
     private readonly DesktopNotes app;
     private readonly Panel topBar;
     private readonly PaperButton timerToggleButton;
+    private readonly Label titleLabel;
+    private readonly TextBox titleEdit;
     private readonly FlowLayoutPanel topButtons;
     private readonly Panel timerBar;
-    private readonly Button timerModeButton;
+    private readonly RoundedButton timerModeButton;
     private readonly Label timerClockLabel;
     private readonly PaperButton timerPlayButton;
     private readonly PaperButton timerResetButton;
@@ -31,13 +41,14 @@ public class Paper : Form
     private readonly NoteTimerController timerController;
     private readonly Panel undoBar;
     private readonly Label undoLabel;
-    private readonly Button undoActionBtn;
+    private readonly RoundedButton undoActionBtn;
     private readonly Button undoDismissBtn;
     private readonly System.Windows.Forms.Timer undoHideTimer;
     private readonly Panel tasks;
     private readonly Label blank;
     private Font noteFont;
     private Font strike;
+    private Font titleFont;
     private Font badgeFont;
     private Font timerModeFont;
     private Font timerClockFont;
@@ -55,13 +66,13 @@ public class Paper : Form
     private Point originalLocation;
     private bool dragging;
     private bool moved;
+    private bool titleEditing;
 
     private bool resizing;
     private int resizeStartPointerX;
     private int resizeStartWidth96;
     private Panel activeReminderRow;
-    private TaskItem lastDeletedTask;
-    private int lastDeletedIndex;
+    private List<DeletedTaskEntry> lastDeletedBatch;
     private bool undoBarActive;
 
     private Note dataField;
@@ -74,6 +85,12 @@ public class Paper : Form
         NotesStore.EnsureMetadata(Data);
 
         AutoScaleMode = AutoScaleMode.None;
+        SetStyle(
+            ControlStyles.UserPaint |
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
         Text = "桌面便签";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -101,6 +118,7 @@ public class Paper : Form
         noteFont = CreateSafeFont(family, 10f, FontStyle.Regular);
         Font = noteFont;
         strike = new Font(noteFont, FontStyle.Strikeout);
+        titleFont = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold);
         badgeFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular);
         timerModeFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular);
         timerClockFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
@@ -115,25 +133,30 @@ public class Paper : Form
         undoBar.Visible = false;
         undoBar.Paint += delegate(object sender, PaintEventArgs e)
         {
-            using (Pen topSep = new Pen(Color.FromArgb(35, 60, 52, 40), 1f))
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float padV = S(2);
+            float hRect = Math.Max(4f, undoBar.Height - padV * 2f);
+            using (GraphicsPath pill = UiTheme.CreateRoundedRect(0.5f, padV, Math.Max(4f, undoBar.Width - 2f), hRect, DpiHelper.ScaleF(7.5f, dpiScale)))
+            using (SolidBrush pillBrush = new SolidBrush(UiTheme.BlendColor(BackColor, Color.Black, 0.055)))
             {
-                e.Graphics.DrawLine(topSep, 0, 0, undoBar.Width, 0);
+                g.FillPath(pillBrush, pill);
             }
         };
 
         undoLabel = new Label();
         undoLabel.Font = undoFont;
+        undoLabel.BackColor = Color.Transparent;
         undoLabel.ForeColor = Color.FromArgb(62, 56, 49);
         undoLabel.AutoEllipsis = true;
         undoLabel.TextAlign = ContentAlignment.MiddleLeft;
 
-        undoActionBtn = new Button();
+        undoActionBtn = new RoundedButton();
         undoActionBtn.Text = "撤销 (Ctrl+Z)";
         undoActionBtn.Font = undoFont;
-        undoActionBtn.FlatStyle = FlatStyle.Flat;
-        undoActionBtn.FlatAppearance.BorderSize = 0;
-        undoActionBtn.ForeColor = Color.FromArgb(46, 98, 176);
-        undoActionBtn.Cursor = Cursors.Hand;
+        undoActionBtn.CornerRadius96 = 5f;
+        undoActionBtn.DrawBorder = false;
+        undoActionBtn.TextColor = Color.FromArgb(42, 92, 166);
         undoActionBtn.TabStop = false;
         undoActionBtn.Click += delegate { UndoLastTaskDelete(); };
 
@@ -167,6 +190,53 @@ public class Paper : Form
         timerToggleButton.Click += delegate { ToggleTimerBar(); };
         topBar.Controls.Add(timerToggleButton);
 
+        titleLabel = new Label();
+        titleLabel.Font = titleFont;
+        titleLabel.ForeColor = Color.FromArgb(52, 47, 42);
+        titleLabel.BackColor = Color.Transparent;
+        titleLabel.AutoEllipsis = true;
+        titleLabel.TextAlign = ContentAlignment.MiddleLeft;
+        titleLabel.Visible = false;
+        titleLabel.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || moved)
+            {
+                return;
+            }
+            if (Data.collapsed)
+            {
+                ToggleCollapsed();
+            }
+            else
+            {
+                BeginTitleEdit();
+            }
+        };
+        topBar.Controls.Add(titleLabel);
+
+        titleEdit = new TextBox();
+        titleEdit.Font = titleFont;
+        titleEdit.BorderStyle = BorderStyle.FixedSingle;
+        titleEdit.MaxLength = 60;
+        titleEdit.Visible = false;
+        titleEdit.KeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                CommitTitleEdit(true);
+            }
+            else if (e.KeyCode == Keys.Escape)
+            {
+                e.SuppressKeyPress = true;
+                e.Handled = true;
+                CommitTitleEdit(false);
+            }
+        };
+        titleEdit.LostFocus += delegate { CommitTitleEdit(true); };
+        topBar.Controls.Add(titleEdit);
+
         topButtons = new FlowLayoutPanel();
         topButtons.Dock = DockStyle.Right;
         topButtons.WrapContents = false;
@@ -186,20 +256,23 @@ public class Paper : Form
         timerBar.Visible = Data.timerVisible;
         timerBar.Paint += delegate(object sender, PaintEventArgs e)
         {
-            using (Pen sep = new Pen(Color.FromArgb(30, 60, 52, 40), 1f))
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float padV = S(3);
+            float hRect = Math.Max(4f, timerBar.Height - padV * 2f);
+            using (GraphicsPath pill = UiTheme.CreateRoundedRect(0.5f, padV, Math.Max(4f, timerBar.Width - 2f), hRect, DpiHelper.ScaleF(8f, dpiScale)))
+            using (SolidBrush pillBrush = new SolidBrush(UiTheme.BlendColor(BackColor, Color.Black, 0.045)))
             {
-                e.Graphics.DrawLine(sep, 0, timerBar.Height - 1, timerBar.Width, timerBar.Height - 1);
+                g.FillPath(pillBrush, pill);
             }
         };
 
-        timerModeButton = new Button();
-        timerModeButton.FlatStyle = FlatStyle.Flat;
-        timerModeButton.FlatAppearance.BorderSize = 1;
-        timerModeButton.FlatAppearance.BorderColor = Color.FromArgb(55, 60, 52, 40);
+        timerModeButton = new RoundedButton();
+        timerModeButton.CornerRadius96 = 5.5f;
         timerModeButton.Font = timerModeFont;
-        timerModeButton.ForeColor = Color.FromArgb(52, 48, 42);
+        timerModeButton.TextColor = Color.FromArgb(52, 48, 42);
+        timerModeButton.BorderColor = Color.FromArgb(65, 60, 52, 40);
         timerModeButton.TabStop = false;
-        timerModeButton.Cursor = Cursors.Hand;
         timerModeButton.Click += delegate
         {
             timerMenu.Show(timerModeButton, new Point(0, timerModeButton.Height + 2));
@@ -208,6 +281,7 @@ public class Paper : Form
 
         timerClockLabel = new Label();
         timerClockLabel.Font = timerClockFont;
+        timerClockLabel.BackColor = Color.Transparent;
         timerClockLabel.ForeColor = Color.FromArgb(40, 36, 32);
         timerClockLabel.TextAlign = ContentAlignment.MiddleCenter;
         timerClockLabel.Cursor = Cursors.Hand;
@@ -253,6 +327,7 @@ public class Paper : Form
         AttachTopBarHoverTracking(topBar);
         AttachTopBarHoverTracking(topButtons);
         AttachTopBarHoverTracking(timerToggleButton);
+        AttachTopBarHoverTracking(titleLabel);
         AttachTopBarHoverTracking(passthroughButton);
         AttachTopBarHoverTracking(pinButton);
         AttachTopBarHoverTracking(minimizeButton);
@@ -261,10 +336,11 @@ public class Paper : Form
         menu = app.PaperMenu(this);
         ContextMenuStrip = menu;
 
-        AttachDrag(topBar);
-        AttachDrag(blank);
-        AttachDrag(tasks);
-        AttachDrag(this);
+        AttachDrag(topBar, false);
+        AttachDrag(titleLabel, false);
+        AttachDrag(blank, true);
+        AttachDrag(tasks, true);
+        AttachDrag(this, true);
         AttachResize();
 
         dpiScale = DpiHelper.GetScaleForControl(this);
@@ -281,6 +357,7 @@ public class Paper : Form
         RelayoutRows(false);
         FitPaper(new Point(Coordinate(note.x), Coordinate(note.y)));
         ApplyColor();
+        RefreshTitleUi();
 
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
@@ -348,6 +425,16 @@ public class Paper : Form
         get { return undoBarActive; }
     }
 
+    public bool IsTitleLabelVisible
+    {
+        get { return titleLabel != null && titleLabel.Visible; }
+    }
+
+    public string TitleDisplayText
+    {
+        get { return titleLabel != null ? titleLabel.Text : string.Empty; }
+    }
+
     private int S(int px96)
     {
         return DpiHelper.Scale(px96, dpiScale);
@@ -365,6 +452,28 @@ public class Paper : Form
         }
     }
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            cp.ClassStyle |= UiTheme.CS_DROPSHADOW;
+            return cp;
+        }
+    }
+
+    private void ApplyWindowShape()
+    {
+        if (!IsHandleCreated || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+        if (!UiTheme.ApplyDwmRoundedCorners(Handle))
+        {
+            UiTheme.ApplyFormRegionFallback(this, UiTheme.GetVisualCornerRadius(dpiScale));
+        }
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -373,6 +482,30 @@ public class Paper : Form
         {
             dpiScale = createdScale;
             ApplyDpiLayout(false);
+        }
+        ApplyWindowShape();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        LayoutTopBarTitle();
+        ApplyWindowShape();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float radius = UiTheme.GetVisualCornerRadius(dpiScale);
+        RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 2f), Math.Max(1f, Height - 2f));
+        Color borderColor = UiTheme.GetNoteBorderColor(BackColor);
+        using (GraphicsPath path = UiTheme.CreateRoundedRect(rect.X, rect.Y, rect.Width, rect.Height, radius))
+        using (Pen pen = new Pen(borderColor, DpiHelper.ScaleF(1.05f, dpiScale)))
+        {
+            g.DrawPath(pen, path);
         }
     }
 
@@ -394,54 +527,79 @@ public class Paper : Form
 
     private void ApplyMetricsOnly()
     {
-        Padding = new Padding(S(12), 0, S(12), S(11));
-        topBar.Height = S(TopBarHeight96);
+        Padding = new Padding(S(12), S(2), S(12), Data.collapsed ? S(1) : S(11));
+        topBar.Height = S(32);
 
         timerToggleButton.ApplyScale(dpiScale);
-        timerToggleButton.Location = new Point(0, S(4));
+        timerToggleButton.Location = new Point(0, S(2));
 
         passthroughButton.ApplyScale(dpiScale);
         pinButton.ApplyScale(dpiScale);
         minimizeButton.ApplyScale(dpiScale);
         closeButton.ApplyScale(dpiScale);
 
-        topButtons.Padding = new Padding(0, S(4), 0, 0);
+        topButtons.Padding = new Padding(0, S(2), 0, 0);
         topButtons.Width = passthroughButton.Width + pinButton.Width + minimizeButton.Width + closeButton.Width;
 
         Width = S(LogicalWidth);
 
+        tasks.Visible = !Data.collapsed;
+        timerBar.Visible = !Data.collapsed && Data.timerVisible;
         timerBar.Height = S(TimerBarHeight96);
+        timerModeButton.DpiScale = dpiScale;
         timerPlayButton.ApplyScale(dpiScale);
         timerResetButton.ApplyScale(dpiScale);
         LayoutTimerBarControls();
 
         undoBar.Height = S(UndoBarHeight96);
+        undoActionBtn.DpiScale = dpiScale;
         LayoutUndoBarControls();
+        LayoutTopBarTitle();
+    }
+
+    private void LayoutTopBarTitle()
+    {
+        if (topBar == null || titleLabel == null || titleEdit == null)
+        {
+            return;
+        }
+        int left = (timerToggleButton != null && timerToggleButton.Visible)
+            ? (timerToggleButton.Right + S(4))
+            : 0;
+        int innerW = Math.Max(S(140), Width - Padding.Left - Padding.Right);
+        int right = Math.Max(left + S(24), innerW - topButtons.Width - S(4));
+        int titleW = Math.Max(S(24), right - left);
+        titleLabel.Bounds = new Rectangle(left, S(2), titleW, S(26));
+        titleEdit.Bounds = new Rectangle(left, S(4), titleW, S(22));
     }
 
     private void LayoutUndoBarControls()
     {
         int barW = Math.Max(S(140), Width - Padding.Left - Padding.Right);
         int barH = undoBar.Height > 0 ? undoBar.Height : S(UndoBarHeight96);
+        int padH = S(6);
         int dismissW = S(20);
         int actionW = S(82);
-        undoDismissBtn.Bounds = new Rectangle(barW - dismissW, S(2), dismissW, barH - S(4));
-        undoActionBtn.Bounds = new Rectangle(undoDismissBtn.Left - actionW - S(2), S(2), actionW, barH - S(4));
-        undoLabel.Bounds = new Rectangle(S(2), S(2), Math.Max(S(40), undoActionBtn.Left - S(6)), barH - S(4));
+        int btnH = S(22);
+        int btnY = (barH - btnH) / 2;
+        undoDismissBtn.Bounds = new Rectangle(barW - dismissW - S(4), btnY, dismissW, btnH);
+        undoActionBtn.Bounds = new Rectangle(undoDismissBtn.Left - actionW - S(2), btnY, actionW, btnH);
+        undoLabel.Bounds = new Rectangle(padH + S(2), btnY, Math.Max(S(40), undoActionBtn.Left - padH - S(6)), btnH);
     }
 
     private void LayoutTimerBarControls()
     {
         int barW = Math.Max(S(140), Width - Padding.Left - Padding.Right);
         int barH = timerBar.Height > 0 ? timerBar.Height : S(TimerBarHeight96);
-        int modeW = barW < S(215) ? S(52) : S(60);
+        int padX = S(6);
+        int modeW = barW < S(215) ? S(50) : S(58);
         int modeH = S(24);
         int ctrlTop = (barH - modeH) / 2;
 
-        timerModeButton.Bounds = new Rectangle(0, ctrlTop, modeW, modeH);
+        timerModeButton.Bounds = new Rectangle(padX, ctrlTop, modeW, modeH);
 
         int btnY = (barH - timerPlayButton.Height) / 2;
-        timerResetButton.Location = new Point(barW - timerResetButton.Width, btnY);
+        timerResetButton.Location = new Point(barW - timerResetButton.Width - S(4), btnY);
         timerPlayButton.Location = new Point(timerResetButton.Left - timerPlayButton.Width - S(2), btnY);
 
         int labelLeft = timerModeButton.Right + S(4);
@@ -504,54 +662,57 @@ public class Paper : Form
         List<OverlayTaskLayout> layouts = new List<OverlayTaskLayout>();
         bool hasMoreBelow = false;
 
-        foreach (Control c in tasks.Controls)
+        if (!Data.collapsed)
         {
-            Panel row = c as Panel;
-            if (row == null)
+            foreach (Control c in tasks.Controls)
             {
-                continue;
-            }
-            CheckBox check = row.Controls.Count > 0 ? row.Controls[0] as CheckBox : null;
-            TextBox edit = row.Controls.Count > 1 ? row.Controls[1] as TextBox : null;
-            if (edit == null)
-            {
-                continue;
-            }
-            string txt = edit.Text ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(txt) && row.Bottom > tasks.ClientSize.Height)
-            {
-                hasMoreBelow = true;
-            }
+                Panel row = c as Panel;
+                if (row == null)
+                {
+                    continue;
+                }
+                CheckBox check = row.Controls.Count > 0 ? row.Controls[0] as CheckBox : null;
+                TextBox edit = row.Controls.Count > 1 ? row.Controls[1] as TextBox : null;
+                if (edit == null)
+                {
+                    continue;
+                }
+                string txt = edit.Text ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(txt) && row.Bottom > tasks.ClientSize.Height)
+                {
+                    hasMoreBelow = true;
+                }
 
-            Rectangle checkBounds = check != null
-                ? new Rectangle(viewport.Left + row.Left + check.Left, viewport.Top + row.Top + check.Top, check.Width, check.Height)
-                : new Rectangle(viewport.Left + row.Left + S(2), viewport.Top + row.Top + S(3), S(18), S(21));
+                Rectangle checkBounds = check != null
+                    ? new Rectangle(viewport.Left + row.Left + check.Left, viewport.Top + row.Top + check.Top, check.Width, check.Height)
+                    : new Rectangle(viewport.Left + row.Left + S(2), viewport.Top + row.Top + S(3), S(18), S(21));
 
-            Rectangle textBounds = new Rectangle(
-                viewport.Left + row.Left + edit.Left,
-                viewport.Top + row.Top + edit.Top,
-                edit.Width,
-                edit.Height);
+                Rectangle textBounds = new Rectangle(
+                    viewport.Left + row.Left + edit.Left,
+                    viewport.Top + row.Top + edit.Top,
+                    edit.Width,
+                    edit.Height);
 
-            Label badge = row.Controls.Count > 4 ? row.Controls[4] as Label : null;
-            TaskItem rowTask = row.Tag as TaskItem;
+                Label badge = row.Controls.Count > 4 ? row.Controls[4] as Label : null;
+                TaskItem rowTask = row.Tag as TaskItem;
 
-            OverlayTaskLayout layout = new OverlayTaskLayout();
-            layout.Text = txt;
-            layout.Done = check != null && check.Checked;
-            layout.CheckBounds = checkBounds;
-            layout.TextBounds = textBounds;
-            if (badge != null && !string.IsNullOrWhiteSpace(badge.Text))
-            {
-                layout.ReminderBadge = badge.Text;
-                layout.ReminderOverdue = rowTask != null && ReminderSchedule.IsOverdue(rowTask, DateTime.Now);
-                layout.ReminderBounds = new Rectangle(
-                    viewport.Left + row.Left + badge.Left,
-                    viewport.Top + row.Top + badge.Top,
-                    badge.Width,
-                    badge.Height);
+                OverlayTaskLayout layout = new OverlayTaskLayout();
+                layout.Text = txt;
+                layout.Done = check != null && check.Checked;
+                layout.CheckBounds = checkBounds;
+                layout.TextBounds = textBounds;
+                if (badge != null && !string.IsNullOrWhiteSpace(badge.Text))
+                {
+                    layout.ReminderBadge = badge.Text;
+                    layout.ReminderOverdue = rowTask != null && ReminderSchedule.IsOverdue(rowTask, DateTime.Now);
+                    layout.ReminderBounds = new Rectangle(
+                        viewport.Left + row.Left + badge.Left,
+                        viewport.Top + row.Top + badge.Top,
+                        badge.Width,
+                        badge.Height);
+                }
+                layouts.Add(layout);
             }
-            layouts.Add(layout);
         }
 
         Rectangle toggleBounds = new Rectangle(
@@ -561,6 +722,9 @@ public class Paper : Form
         string overlayTimerText = (Data.timerVisible || timerController.Running)
             ? timerController.FormatOverlayText()
             : null;
+        string overlayTitle = Data.collapsed
+            ? BuildCollapsedSummary()
+            : (!string.IsNullOrWhiteSpace(Data.title) ? Data.title.Trim() : null);
         Color overlayTimerAccent = GetTimerAccentColor();
         int timerRight = Width - Padding.Right - topButtons.Width + passthroughButton.Left - S(6);
         Rectangle timerArea = new Rectangle(
@@ -575,7 +739,7 @@ public class Paper : Form
             overlay = new NoteOverlay(delegate { SetClickThrough(false); });
         }
 
-        double opacity = Data.overlayOpacity > 0 ? Data.overlayOpacity : 0.34;
+        double opacity = Data.overlayOpacity > 0 ? Data.overlayOpacity : NoteOverlay.DefaultIdleOpacity;
         string contrast = Data.overlayContrast;
         if (contrast != "light" && contrast != "force-dark")
         {
@@ -583,6 +747,7 @@ public class Paper : Form
         }
         bool darkBg = contrast == "light" || (contrast == "auto" && DpiHelper.IsDarkBackgroundAround(Bounds));
 
+        overlay.HoverFadeEnabled = !app.Settings.hoverFadeDisabled;
         overlay.Display(
             Bounds,
             toggleBounds,
@@ -597,7 +762,9 @@ public class Paper : Form
             hasMoreBelow,
             overlayTimerText,
             overlayTimerAccent,
-            timerArea);
+            timerArea,
+            overlayTitle,
+            Data.collapsed);
     }
 
     public void HideNote()
@@ -711,6 +878,7 @@ public class Paper : Form
             ApplyMetricsOnly();
             RefreshTimerUi();
             RelayoutRows(false);
+            RefreshTitleUi();
             FitPaper(new Point(Coordinate(Data.x), Coordinate(Data.y)));
         }
         finally
@@ -726,12 +894,20 @@ public class Paper : Form
 
     public void ChangeOverlayOpacity(double opacity)
     {
-        double clamped = Math.Max(0.15, Math.Min(0.85, opacity));
+        double clamped = Math.Max(0.15, Math.Min(0.95, opacity));
         Data.overlayOpacity = clamped;
         app.Save();
         if (ClickThrough && NoteVisible)
         {
             ShowNote(true);
+        }
+    }
+
+    public void RefreshHoverFadeSetting()
+    {
+        if (overlay != null && !overlay.IsDisposed)
+        {
+            overlay.HoverFadeEnabled = !app.Settings.hoverFadeDisabled;
         }
     }
 
@@ -783,25 +959,33 @@ public class Paper : Form
         Rectangle probe = new Rectangle(point, new Size(targetWidth, topBar.Height));
         Rectangle workingArea = Screen.FromRectangle(probe).WorkingArea;
 
-        int extraBarH = Data.timerVisible ? timerBar.Height : 0;
         int undoH = undoBarActive ? undoBar.Height : 0;
-        int contentHeight = tasks.AutoScrollMinSize.Height;
-        int minHeight = S(MinimumPaperHeight96) + extraBarH + undoH;
-        int desiredHeight = minHeight;
-        int count = CountRowPanels();
-        if (count > 1)
+        int finalHeight;
+        if (Data.collapsed)
         {
-            int byContent = topBar.Height + extraBarH + undoH + Padding.Bottom + contentHeight + S(8);
-            int byLegacy = minHeight + (count - 1) * S(MinRowHeight96 + RowGap96);
-            desiredHeight = Math.Max(byContent, byLegacy);
+            finalHeight = Math.Min(Padding.Top + topBar.Height + Padding.Bottom + undoH, workingArea.Height);
         }
-        else if (count == 1)
+        else
         {
-            int byContent = topBar.Height + extraBarH + undoH + Padding.Bottom + contentHeight + S(8);
-            desiredHeight = Math.Max(minHeight, byContent);
-        }
+            int extraBarH = Data.timerVisible ? timerBar.Height : 0;
+            int contentHeight = tasks.AutoScrollMinSize.Height;
+            int minHeight = S(MinimumPaperHeight96) + extraBarH + undoH;
+            int desiredHeight = minHeight;
+            int count = CountRowPanels();
+            if (count > 1)
+            {
+                int byContent = topBar.Height + extraBarH + undoH + Padding.Bottom + contentHeight + S(8);
+                int byLegacy = minHeight + (count - 1) * S(MinRowHeight96 + RowGap96);
+                desiredHeight = Math.Max(byContent, byLegacy);
+            }
+            else if (count == 1)
+            {
+                int byContent = topBar.Height + extraBarH + undoH + Padding.Bottom + contentHeight + S(8);
+                desiredHeight = Math.Max(minHeight, byContent);
+            }
 
-        int finalHeight = Math.Min(desiredHeight, workingArea.Height);
+            finalHeight = Math.Min(desiredHeight, workingArea.Height);
+        }
 
         int x = Math.Max(workingArea.Left, Math.Min(point.X, workingArea.Right - targetWidth));
         int y = Math.Max(workingArea.Top, Math.Min(point.Y, workingArea.Bottom - finalHeight));
@@ -957,6 +1141,7 @@ public class Paper : Form
             return;
         }
         timerToggleButton.Visible = Data.timerVisible || timerController.Running || IsPointerInTopBar();
+        LayoutTopBarTitle();
     }
 
     private Color GetTimerAccentColor()
@@ -1013,7 +1198,14 @@ public class Paper : Form
     public void SetTimerBarVisible(bool visible)
     {
         Data.timerVisible = visible;
-        timerBar.Visible = visible;
+        if (visible && Data.collapsed)
+        {
+            Data.collapsed = false;
+            tasks.Visible = true;
+            Padding = new Padding(S(12), S(2), S(12), S(11));
+            RefreshTitleUi();
+        }
+        timerBar.Visible = !Data.collapsed && visible;
         LayoutTimerBarControls();
         RefreshTimerUi();
         FitPaper(Location);
@@ -1123,7 +1315,7 @@ public class Paper : Form
         return count;
     }
 
-    private void AttachDrag(Control surface)
+    private void AttachDrag(Control surface, bool doubleClickAddsTask)
     {
         surface.Cursor = Cursors.SizeAll;
         surface.MouseDown += delegate(object sender, MouseEventArgs e)
@@ -1189,17 +1381,374 @@ public class Paper : Form
             }
         };
 
-        surface.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+        if (doubleClickAddsTask)
         {
-            if (e.Button == MouseButtons.Left && !moved)
+            surface.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
             {
-                if (surface == this && IsInRightResizeZone(e.X))
+                if (e.Button == MouseButtons.Left && !moved)
                 {
-                    return;
+                    if (surface == this && IsInRightResizeZone(e.X))
+                    {
+                        return;
+                    }
+                    AddTask();
                 }
-                AddTask();
+            };
+        }
+        else if (surface == topBar)
+        {
+            surface.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left && !moved)
+                {
+                    ToggleCollapsed();
+                }
+            };
+        }
+    }
+
+    public void BeginTitleEdit()
+    {
+        if (titleEditing)
+        {
+            return;
+        }
+        titleEditing = true;
+        titleEdit.Text = Data.title ?? string.Empty;
+        titleEdit.BackColor = UiTheme.BlendColor(BackColor, Color.White, 0.45);
+        titleLabel.Visible = false;
+        LayoutTopBarTitle();
+        titleEdit.Visible = true;
+        titleEdit.BringToFront();
+        titleEdit.Focus();
+        titleEdit.SelectAll();
+    }
+
+    public void SetTitle(string newTitle)
+    {
+        string normalized = string.IsNullOrWhiteSpace(newTitle) ? null : newTitle.Trim();
+        if (normalized != null && normalized.Length > 80)
+        {
+            normalized = normalized.Substring(0, 80);
+        }
+        Data.title = normalized;
+        RefreshTitleUi();
+        app.Save();
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
+        }
+    }
+
+    private void CommitTitleEdit(bool save)
+    {
+        if (!titleEditing)
+        {
+            return;
+        }
+        titleEditing = false;
+        titleEdit.Visible = false;
+        if (save)
+        {
+            SetTitle(titleEdit.Text);
+        }
+        else
+        {
+            RefreshTitleUi();
+        }
+    }
+
+    private string BuildCollapsedSummary()
+    {
+        int total = 0;
+        int done = 0;
+        string firstUndone = null;
+        string firstAny = null;
+        if (Data.tasks != null)
+        {
+            for (int i = 0; i < Data.tasks.Count; i++)
+            {
+                TaskItem t = Data.tasks[i];
+                if (t == null)
+                {
+                    continue;
+                }
+                string txt = (t.text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+                if (txt.Length == 0)
+                {
+                    continue;
+                }
+                total++;
+                if (t.done)
+                {
+                    done++;
+                }
+                else if (firstUndone == null)
+                {
+                    firstUndone = txt;
+                }
+                if (firstAny == null)
+                {
+                    firstAny = txt;
+                }
             }
-        };
+        }
+        string baseLabel = !string.IsNullOrWhiteSpace(Data.title)
+            ? Data.title.Trim()
+            : (firstUndone ?? firstAny ?? "便签");
+        string progress = total > 0 ? string.Format(" · {0}/{1}", done, total) : string.Empty;
+        return "▸ " + baseLabel + progress;
+    }
+
+    private void RefreshTitleUi()
+    {
+        if (titleLabel == null || titleEdit == null || IsDisposed)
+        {
+            return;
+        }
+        if (titleEditing)
+        {
+            titleLabel.Visible = false;
+            LayoutTopBarTitle();
+            return;
+        }
+        if (Data.collapsed)
+        {
+            titleLabel.Text = BuildCollapsedSummary();
+            titleLabel.Visible = true;
+            tips.SetToolTip(titleLabel, "双击顶部展开便签");
+        }
+        else if (!string.IsNullOrWhiteSpace(Data.title))
+        {
+            titleLabel.Text = Data.title.Trim();
+            titleLabel.Visible = true;
+            tips.SetToolTip(titleLabel, "双击标题修改（双击顶部右侧可折叠）");
+        }
+        else
+        {
+            titleLabel.Text = string.Empty;
+            titleLabel.Visible = false;
+            tips.SetToolTip(titleLabel, string.Empty);
+        }
+        LayoutTopBarTitle();
+    }
+
+    public void ToggleCollapsed()
+    {
+        SetCollapsed(!Data.collapsed);
+    }
+
+    public void SetCollapsed(bool collapsed)
+    {
+        if (titleEditing)
+        {
+            CommitTitleEdit(true);
+        }
+        Data.collapsed = collapsed;
+        Padding = new Padding(S(12), S(2), S(12), collapsed ? S(1) : S(11));
+        tasks.Visible = !collapsed;
+        timerBar.Visible = !collapsed && Data.timerVisible;
+        RefreshTitleUi();
+        if (!collapsed)
+        {
+            RelayoutRows(false);
+        }
+        FitPaper(Location);
+        app.Save();
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
+        }
+    }
+
+    public int CountCompletedTasks()
+    {
+        int count = 0;
+        if (Data.tasks != null)
+        {
+            for (int i = 0; i < Data.tasks.Count; i++)
+            {
+                if (Data.tasks[i] != null && Data.tasks[i].done)
+                {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    public bool SortDoneTasksToBottom()
+    {
+        if (Data.tasks == null || Data.tasks.Count < 2)
+        {
+            return false;
+        }
+        List<TaskItem> undone = new List<TaskItem>();
+        List<TaskItem> done = new List<TaskItem>();
+        for (int i = 0; i < Data.tasks.Count; i++)
+        {
+            TaskItem t = Data.tasks[i];
+            if (t == null)
+            {
+                continue;
+            }
+            if (t.done)
+            {
+                done.Add(t);
+            }
+            else
+            {
+                undone.Add(t);
+            }
+        }
+        if (done.Count == 0 || undone.Count == 0)
+        {
+            return false;
+        }
+
+        List<TaskItem> combined = new List<TaskItem>(Data.tasks.Count);
+        combined.AddRange(undone);
+        combined.AddRange(done);
+
+        bool changed = false;
+        for (int i = 0; i < combined.Count; i++)
+        {
+            if (Data.tasks[i] != combined[i])
+            {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed)
+        {
+            return false;
+        }
+
+        Data.tasks.Clear();
+        Data.tasks.AddRange(combined);
+        SyncRowOrderWithData();
+        RelayoutRows(false);
+        app.Save();
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
+        }
+        return true;
+    }
+
+    public int ClearCompletedTasks()
+    {
+        if (Data.tasks == null || Data.tasks.Count == 0)
+        {
+            return 0;
+        }
+        List<DeletedTaskEntry> batch = new List<DeletedTaskEntry>();
+        for (int i = 0; i < Data.tasks.Count; i++)
+        {
+            TaskItem t = Data.tasks[i];
+            if (t != null && t.done)
+            {
+                DeletedTaskEntry entry = new DeletedTaskEntry();
+                entry.Task = t;
+                entry.Index = i;
+                batch.Add(entry);
+            }
+        }
+        if (batch.Count == 0)
+        {
+            return 0;
+        }
+
+        HashSet<TaskItem> removedSet = new HashSet<TaskItem>();
+        for (int i = 0; i < batch.Count; i++)
+        {
+            removedSet.Add(batch[i].Task);
+        }
+        for (int i = Data.tasks.Count - 1; i >= 0; i--)
+        {
+            if (removedSet.Contains(Data.tasks[i]))
+            {
+                Data.tasks.RemoveAt(i);
+            }
+        }
+
+        List<Control> rowsToRemove = new List<Control>();
+        foreach (Control c in tasks.Controls)
+        {
+            Panel row = c as Panel;
+            if (row != null && row.Tag is TaskItem && removedSet.Contains((TaskItem)row.Tag))
+            {
+                rowsToRemove.Add(row);
+            }
+        }
+        for (int i = 0; i < rowsToRemove.Count; i++)
+        {
+            tasks.Controls.Remove(rowsToRemove[i]);
+            rowsToRemove[i].Dispose();
+        }
+
+        ShowUndoBarForBatch(batch, string.Format("已清理 {0} 项已完成", batch.Count));
+        RelayoutRows(true);
+        RefreshTitleUi();
+        app.Save();
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
+        }
+        return batch.Count;
+    }
+
+    public string FormatAsMarkdownChecklist()
+    {
+        StringBuilder sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(Data.title))
+        {
+            sb.Append("# ");
+            sb.Append(Data.title.Trim());
+        }
+        if (Data.tasks != null)
+        {
+            for (int i = 0; i < Data.tasks.Count; i++)
+            {
+                TaskItem t = Data.tasks[i];
+                if (t == null || string.IsNullOrWhiteSpace(t.text))
+                {
+                    continue;
+                }
+                if (sb.Length > 0)
+                {
+                    sb.Append("\r\n");
+                }
+                string normalized = t.text.Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+                string[] lines = normalized.Split('\n');
+                sb.Append(t.done ? "- [x] " : "- [ ] ");
+                sb.Append(lines[0]);
+                for (int j = 1; j < lines.Length; j++)
+                {
+                    sb.Append("\r\n  ");
+                    sb.Append(lines[j]);
+                }
+            }
+        }
+        return sb.ToString();
+    }
+
+    public bool CopyChecklistToClipboard()
+    {
+        string md = FormatAsMarkdownChecklist();
+        if (string.IsNullOrWhiteSpace(md))
+        {
+            return false;
+        }
+        try
+        {
+            Clipboard.SetText(md);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private bool IsInRightResizeZone(int clientX)
@@ -1273,13 +1822,37 @@ public class Paper : Form
     public void ApplyColor()
     {
         BackColor = ColorTranslator.FromHtml(Data.color);
-        timerBar.BackColor = Blend(BackColor, Color.Black, 0.04);
-        timerModeButton.BackColor = Blend(BackColor, Color.White, 0.25);
+        if (titleEdit != null && !titleEdit.IsDisposed)
+        {
+            titleEdit.BackColor = UiTheme.BlendColor(BackColor, Color.White, 0.45);
+        }
+        timerBar.BackColor = BackColor;
+        Color timerPillBg = UiTheme.BlendColor(BackColor, Color.Black, 0.045);
+        timerClockLabel.BackColor = timerPillBg;
+        timerPlayButton.BackColor = timerPillBg;
+        timerPlayButton.ClearColor = timerPillBg;
+        timerResetButton.BackColor = timerPillBg;
+        timerResetButton.ClearColor = timerPillBg;
+        timerModeButton.BackColor = timerPillBg;
+        timerModeButton.ClearColor = timerPillBg;
+        timerModeButton.FillColor = UiTheme.BlendColor(BackColor, Color.White, 0.35);
+        timerModeButton.HoverColor = UiTheme.BlendColor(BackColor, Color.White, 0.55);
+        timerModeButton.PressedColor = UiTheme.BlendColor(BackColor, Color.Black, 0.06);
+        timerModeButton.BorderColor = UiTheme.BlendColor(BackColor, Color.FromArgb(60, 52, 40), 0.22);
         timerBar.Invalidate();
-        undoBar.BackColor = Blend(BackColor, Color.Black, 0.05);
-        undoActionBtn.BackColor = undoBar.BackColor;
-        undoDismissBtn.BackColor = undoBar.BackColor;
+
+        undoBar.BackColor = BackColor;
+        Color undoPillBg = UiTheme.BlendColor(BackColor, Color.Black, 0.055);
+        undoLabel.BackColor = undoPillBg;
+        undoDismissBtn.BackColor = undoPillBg;
+        undoActionBtn.BackColor = undoPillBg;
+        undoActionBtn.ClearColor = undoPillBg;
+        undoActionBtn.FillColor = UiTheme.BlendColor(undoPillBg, Color.FromArgb(42, 92, 166), 0.10);
+        undoActionBtn.HoverColor = UiTheme.BlendColor(undoPillBg, Color.FromArgb(42, 92, 166), 0.18);
+        undoActionBtn.PressedColor = UiTheme.BlendColor(undoPillBg, Color.FromArgb(42, 92, 166), 0.26);
         undoBar.Invalidate();
+
+        Color checkAccent = UiTheme.GetNoteCheckAccent(Data.color, BackColor);
         foreach (Control c in tasks.Controls)
         {
             foreach (Control child in c.Controls)
@@ -1288,12 +1861,26 @@ public class Paper : Form
                 {
                     child.BackColor = BackColor;
                 }
+                else
+                {
+                    RoundedCheckBox rcb = child as RoundedCheckBox;
+                    if (rcb != null)
+                    {
+                        rcb.AccentColor = checkAccent;
+                        rcb.PaperBackColor = BackColor;
+                    }
+                }
             }
         }
+        Invalidate();
     }
 
     public TextBox AddTask()
     {
+        if (Data.collapsed)
+        {
+            SetCollapsed(false);
+        }
         TaskItem task = new TaskItem();
         task.text = "";
         int insertIndex = Data.tasks.Count;
@@ -1302,6 +1889,7 @@ public class Paper : Form
         Data.tasks.Add(task);
         blank.Hide();
         RelayoutRows(true);
+        RefreshTitleUi();
         edit.Focus();
         tasks.ScrollControlIntoView(row);
         return edit;
@@ -1350,14 +1938,24 @@ public class Paper : Form
             ShowUndoBar(task, oldIndex);
         }
         RelayoutRows(true);
+        RefreshTitleUi();
     }
 
     private void ShowUndoBar(TaskItem deletedTask, int deletedIndex)
     {
-        lastDeletedTask = deletedTask;
-        lastDeletedIndex = deletedIndex;
+        List<DeletedTaskEntry> batch = new List<DeletedTaskEntry>(1);
+        DeletedTaskEntry entry = new DeletedTaskEntry();
+        entry.Task = deletedTask;
+        entry.Index = deletedIndex;
+        batch.Add(entry);
         string snippet = (deletedTask.text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
-        undoLabel.Text = "已删除：" + snippet;
+        ShowUndoBarForBatch(batch, "已删除：" + snippet);
+    }
+
+    private void ShowUndoBarForBatch(List<DeletedTaskEntry> batch, string message)
+    {
+        lastDeletedBatch = batch;
+        undoLabel.Text = message;
         undoBarActive = true;
         undoBar.Visible = true;
         LayoutUndoBarControls();
@@ -1375,29 +1973,48 @@ public class Paper : Form
         }
         undoBarActive = false;
         undoBar.Visible = false;
-        lastDeletedTask = null;
+        lastDeletedBatch = null;
         FitPaper(Location);
     }
 
     public bool UndoLastTaskDelete()
     {
-        if (!undoBarActive || lastDeletedTask == null)
+        if (!undoBarActive || lastDeletedBatch == null || lastDeletedBatch.Count == 0)
         {
             return false;
         }
-        TaskItem restored = lastDeletedTask;
-        int insertIndex = Math.Max(0, Math.Min(Data.tasks.Count, lastDeletedIndex));
+        List<DeletedTaskEntry> batch = new List<DeletedTaskEntry>(lastDeletedBatch);
+        batch.Sort(delegate(DeletedTaskEntry a, DeletedTaskEntry b)
+        {
+            return a.Index.CompareTo(b.Index);
+        });
+
         undoHideTimer.Stop();
         undoBarActive = false;
         undoBar.Visible = false;
-        lastDeletedTask = null;
+        lastDeletedBatch = null;
 
-        Data.tasks.Insert(insertIndex, restored);
-        TextBox edit = AddRow(restored, insertIndex);
+        TextBox lastAdded = null;
+        for (int i = 0; i < batch.Count; i++)
+        {
+            DeletedTaskEntry entry = batch[i];
+            if (entry == null || entry.Task == null)
+            {
+                continue;
+            }
+            int insertIndex = Math.Max(0, Math.Min(Data.tasks.Count, entry.Index));
+            Data.tasks.Insert(insertIndex, entry.Task);
+            lastAdded = AddRow(entry.Task, insertIndex);
+        }
+
         SyncRowOrderWithData();
         blank.Hide();
         RelayoutRows(true);
-        tasks.ScrollControlIntoView(edit.Parent);
+        RefreshTitleUi();
+        if (lastAdded != null && !lastAdded.IsDisposed)
+        {
+            tasks.ScrollControlIntoView(lastAdded.Parent);
+        }
         app.Save();
         if (ClickThrough && NoteVisible)
         {
@@ -1557,6 +2174,11 @@ public class Paper : Form
             }
             if (check != null)
             {
+                RoundedCheckBox rcb = check as RoundedCheckBox;
+                if (rcb != null)
+                {
+                    rcb.DpiScale = dpiScale;
+                }
                 check.Bounds = new Rectangle(checkX, checkY, checkW, checkH);
             }
             if (edit != null)
@@ -1677,6 +2299,7 @@ public class Paper : Form
                 break;
             }
         }
+        RefreshTitleUi();
         app.Save();
         if (ClickThrough && NoteVisible)
         {
@@ -1755,8 +2378,11 @@ public class Paper : Form
         Panel row = new Panel();
         row.Tag = task;
 
-        CheckBox check = new CheckBox();
+        RoundedCheckBox check = new RoundedCheckBox();
         check.Checked = task.done;
+        check.DpiScale = dpiScale;
+        check.PaperBackColor = BackColor;
+        check.AccentColor = UiTheme.GetNoteCheckAccent(Data.color, BackColor);
         check.AccessibleName = "完成待办";
 
         TextBox edit = new TextBox();
@@ -1886,6 +2512,7 @@ public class Paper : Form
         {
             task.done = check.Checked;
             syncStyle();
+            RefreshTitleUi();
             app.Save();
         };
 
@@ -1903,6 +2530,10 @@ public class Paper : Form
                 tasks.ScrollControlIntoView(row);
             }
             lastRowHeight = nextHeight;
+            if (Data.collapsed)
+            {
+                RefreshTitleUi();
+            }
             app.ScheduleSave();
         };
 
@@ -2019,6 +2650,10 @@ public class Paper : Form
             if (badgeFont != null)
             {
                 badgeFont.Dispose();
+            }
+            if (titleFont != null)
+            {
+                titleFont.Dispose();
             }
             if (timerModeFont != null)
             {

@@ -271,6 +271,12 @@ public class HistoryForm : Form
         }
         strikeFont = new Font(uiFont, FontStyle.Strikeout);
 
+        UpdateRoundedButtonScale(clearSearchButton);
+        UpdateRoundedButtonScale(archiveNowButton);
+        UpdateRoundedButtonScale(openFolderButton);
+        UpdateRoundedButtonScale(refreshButton);
+        UpdateRoundedButtonScale(closeButton);
+
         if (prevStrike != null) prevStrike.Dispose();
         if (prevSmall != null) prevSmall.Dispose();
         if (prevBold != null) prevBold.Dispose();
@@ -382,26 +388,38 @@ public class HistoryForm : Form
         closeButton.Bounds = new Rectangle(bottomBar.ClientSize.Width - pad - S(74), btnY, S(74), S(28));
     }
 
+    private void UpdateRoundedButtonScale(Button btn)
+    {
+        RoundedButton rb = btn as RoundedButton;
+        if (rb != null)
+        {
+            rb.DpiScale = dpiScale;
+        }
+    }
+
     private Button CreateActionButton(string text, bool primary)
     {
-        Button btn = new Button();
+        RoundedButton btn = new RoundedButton();
         btn.Text = text;
-        btn.FlatStyle = FlatStyle.Flat;
-        btn.Cursor = Cursors.Hand;
         btn.Font = smallFont;
-        btn.UseVisualStyleBackColor = false;
+        btn.CornerRadius96 = 6f;
+        btn.DpiScale = dpiScale;
         if (primary)
         {
-            btn.BackColor = Color.FromArgb(52, 92, 168);
-            btn.ForeColor = Color.White;
-            btn.FlatAppearance.BorderSize = 0;
+            btn.FillColor = Color.FromArgb(52, 92, 168);
+            btn.HoverColor = Color.FromArgb(42, 76, 146);
+            btn.PressedColor = Color.FromArgb(34, 62, 122);
+            btn.TextColor = Color.White;
+            btn.DrawBorder = false;
         }
         else
         {
-            btn.BackColor = Color.White;
-            btn.ForeColor = Color.FromArgb(46, 50, 56);
-            btn.FlatAppearance.BorderSize = 1;
-            btn.FlatAppearance.BorderColor = Color.FromArgb(208, 213, 221);
+            btn.FillColor = Color.White;
+            btn.HoverColor = Color.FromArgb(244, 246, 248);
+            btn.PressedColor = Color.FromArgb(232, 236, 242);
+            btn.TextColor = Color.FromArgb(46, 50, 56);
+            btn.BorderColor = Color.FromArgb(208, 213, 221);
+            btn.DrawBorder = true;
         }
         return btn;
     }
@@ -458,6 +476,11 @@ public class HistoryForm : Form
     private bool MatchesQuery(Note note, string query)
     {
         if (string.IsNullOrEmpty(query))
+        {
+            return true;
+        }
+        if (!string.IsNullOrEmpty(note.title) &&
+            note.title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return true;
         }
@@ -822,19 +845,16 @@ public class HistoryForm : Form
             paperColor = ColorTranslator.FromHtml(DesktopNotes.Colors[0]);
         }
 
-        Color borderColor = ControlPaint.Dark(paperColor, 0.12f);
+        Color borderColor = UiTheme.GetNoteBorderColor(paperColor);
 
-        Panel card = new Panel();
+        RoundedCardPanel card = new RoundedCardPanel();
         card.BackColor = paperColor;
+        card.CardFillColor = paperColor;
+        card.CardBorderColor = borderColor;
+        card.CornerRadius96 = 10f;
+        card.DpiScale = dpiScale;
         card.Width = cardWidth;
         card.Margin = new Padding(S(8), S(8), S(8), S(2));
-        card.Paint += delegate(object sender, PaintEventArgs e)
-        {
-            using (Pen borderPen = new Pen(borderColor, 1f))
-            {
-                e.Graphics.DrawRectangle(borderPen, 0, 0, card.Width - 1, card.Height - 1);
-            }
-        };
 
         int total = note.tasks != null ? note.tasks.Count : 0;
         int done = 0;
@@ -870,12 +890,14 @@ public class HistoryForm : Form
             }
         }
 
+        string titlePrefix = !string.IsNullOrWhiteSpace(note.title) ? (note.title.Trim() + " · ") : string.Empty;
         Label header = new Label();
         header.Tag = "header";
         header.Font = boldFont;
         header.ForeColor = Color.FromArgb(62, 56, 49);
         header.Text = string.Format(
-            "{0} · {1} 项待办（已完成 {2}）{3}",
+            "{0}{1} · {2} 项待办（已完成 {3}）{4}",
+            titlePrefix,
             DesktopNotes.GetColorDisplayName(note.color),
             total,
             done,
@@ -922,7 +944,7 @@ public class HistoryForm : Form
 
         Panel footer = new Panel();
         footer.Tag = "footer";
-        footer.BackColor = Color.Transparent;
+        footer.BackColor = paperColor;
 
         int btnW = S(96);
         int btnH = S(26);
@@ -930,7 +952,8 @@ public class HistoryForm : Form
 
         if (!fromSnapshot)
         {
-            Button reopenBtn = CreateActionButton("放回桌面", true);
+            RoundedButton reopenBtn = (RoundedButton)CreateActionButton("放回桌面", true);
+            reopenBtn.ClearColor = paperColor;
             reopenBtn.Bounds = new Rectangle(x, S(2), btnW, btnH);
             reopenBtn.Click += delegate
             {
@@ -940,14 +963,18 @@ public class HistoryForm : Form
             footer.Controls.Add(reopenBtn);
             x += btnW + S(8);
 
-            Button copyBtn = CreateActionButton("复制文本", false);
+            RoundedButton copyBtn = (RoundedButton)CreateActionButton("复制文本", false);
+            copyBtn.ClearColor = paperColor;
             copyBtn.Bounds = new Rectangle(x, S(2), S(82), btnH);
             AttachCopyAction(copyBtn, note);
             footer.Controls.Add(copyBtn);
             x += S(82) + S(8);
 
-            Button deleteBtn = CreateActionButton("彻底删除", false);
-            deleteBtn.ForeColor = Color.FromArgb(170, 48, 44);
+            RoundedButton deleteBtn = (RoundedButton)CreateActionButton("彻底删除", false);
+            deleteBtn.ClearColor = paperColor;
+            deleteBtn.TextColor = Color.FromArgb(170, 48, 44);
+            deleteBtn.BorderColor = Color.FromArgb(224, 178, 174);
+            deleteBtn.HoverColor = Color.FromArgb(254, 242, 242);
             deleteBtn.Bounds = new Rectangle(x, S(2), S(82), btnH);
             deleteBtn.Click += delegate
             {
@@ -968,13 +995,15 @@ public class HistoryForm : Form
         }
         else
         {
-            Button restoreBtn = CreateActionButton("恢复到桌面", true);
+            RoundedButton restoreBtn = (RoundedButton)CreateActionButton("恢复到桌面", true);
+            restoreBtn.ClearColor = paperColor;
             restoreBtn.Bounds = new Rectangle(x, S(2), S(98), btnH);
             restoreBtn.Click += delegate { HandleSnapshotRestore(note); };
             footer.Controls.Add(restoreBtn);
             x += S(98) + S(8);
 
-            Button copyBtn = CreateActionButton("复制文本", false);
+            RoundedButton copyBtn = (RoundedButton)CreateActionButton("复制文本", false);
+            copyBtn.ClearColor = paperColor;
             copyBtn.Bounds = new Rectangle(x, S(2), S(82), btnH);
             AttachCopyAction(copyBtn, note);
             footer.Controls.Add(copyBtn);
@@ -1072,13 +1101,16 @@ public class HistoryForm : Form
                 int btnH = DpiHelper.Scale(30, scale);
                 int btnY = h - pad - btnH;
 
-                Button asNewBtn = new Button();
+                RoundedButton asNewBtn = new RoundedButton();
                 asNewBtn.Font = msgFont;
                 asNewBtn.Text = "作为新便签恢复";
-                asNewBtn.FlatStyle = FlatStyle.Flat;
-                asNewBtn.BackColor = Color.FromArgb(52, 92, 168);
-                asNewBtn.ForeColor = Color.White;
-                asNewBtn.FlatAppearance.BorderSize = 0;
+                asNewBtn.CornerRadius96 = 6f;
+                asNewBtn.DpiScale = scale;
+                asNewBtn.FillColor = Color.FromArgb(52, 92, 168);
+                asNewBtn.HoverColor = Color.FromArgb(42, 76, 146);
+                asNewBtn.PressedColor = Color.FromArgb(34, 62, 122);
+                asNewBtn.TextColor = Color.White;
+                asNewBtn.DrawBorder = false;
                 asNewBtn.Bounds = new Rectangle(pad, btnY, DpiHelper.Scale(128, scale), btnH);
                 asNewBtn.Click += delegate
                 {
@@ -1087,13 +1119,16 @@ public class HistoryForm : Form
                     dlg.Close();
                 };
 
-                Button overwriteBtn = new Button();
+                RoundedButton overwriteBtn = new RoundedButton();
                 overwriteBtn.Font = msgFont;
                 overwriteBtn.Text = "覆盖当前便签";
-                overwriteBtn.FlatStyle = FlatStyle.Flat;
-                overwriteBtn.BackColor = Color.White;
-                overwriteBtn.ForeColor = Color.FromArgb(165, 58, 42);
-                overwriteBtn.FlatAppearance.BorderColor = Color.FromArgb(208, 213, 221);
+                overwriteBtn.CornerRadius96 = 6f;
+                overwriteBtn.DpiScale = scale;
+                overwriteBtn.FillColor = Color.White;
+                overwriteBtn.HoverColor = Color.FromArgb(254, 242, 242);
+                overwriteBtn.PressedColor = Color.FromArgb(248, 228, 228);
+                overwriteBtn.TextColor = Color.FromArgb(165, 58, 42);
+                overwriteBtn.BorderColor = Color.FromArgb(224, 178, 174);
                 overwriteBtn.Bounds = new Rectangle(asNewBtn.Right + DpiHelper.Scale(8, scale), btnY, DpiHelper.Scale(116, scale), btnH);
                 overwriteBtn.Click += delegate
                 {
@@ -1102,13 +1137,16 @@ public class HistoryForm : Form
                     dlg.Close();
                 };
 
-                Button cancelBtn = new Button();
+                RoundedButton cancelBtn = new RoundedButton();
                 cancelBtn.Font = msgFont;
                 cancelBtn.Text = "取消";
-                cancelBtn.FlatStyle = FlatStyle.Flat;
-                cancelBtn.BackColor = Color.White;
-                cancelBtn.ForeColor = Color.FromArgb(72, 76, 84);
-                cancelBtn.FlatAppearance.BorderColor = Color.FromArgb(208, 213, 221);
+                cancelBtn.CornerRadius96 = 6f;
+                cancelBtn.DpiScale = scale;
+                cancelBtn.FillColor = Color.White;
+                cancelBtn.HoverColor = Color.FromArgb(244, 246, 248);
+                cancelBtn.PressedColor = Color.FromArgb(232, 236, 242);
+                cancelBtn.TextColor = Color.FromArgb(72, 76, 84);
+                cancelBtn.BorderColor = Color.FromArgb(208, 213, 221);
                 cancelBtn.Bounds = new Rectangle(w - pad - DpiHelper.Scale(72, scale), btnY, DpiHelper.Scale(72, scale), btnH);
                 cancelBtn.Click += delegate
                 {

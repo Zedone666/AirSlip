@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
@@ -299,14 +300,16 @@ public static class Program
                 throw new InvalidOperationException("Archive pruning did not trim excess snapshots.");
             }
 
-            VerifyOverlay(report + ".overlay.data", report + ".arrow.png", report + ".arrow.dark.png");
+            VerifyOverlay(report + ".overlay.data", report + ".arrow.png", report + ".arrow.hover.png", report + ".arrow.dark.png");
             VerifyHistoryWindow(report + ".history.data", report + ".history.png");
             VerifyTimerAndReminders(report + ".timer.data", report);
             VerifyV29Polish(report + ".v29.data", report);
+            VerifyV210Theme(report);
+            VerifyProductivityFeatures(report + ".prod.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish (icon/logger/settings/hotkey/undo/reorder/screen-clamp) verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -363,7 +366,7 @@ public static class Program
         }
     }
 
-    private static void VerifyOverlay(string path, string previewLightPath, string previewDarkPath)
+    private static void VerifyOverlay(string path, string previewLightPath, string previewHoverPath, string previewDarkPath)
     {
         CleanupTestArtifacts(path);
         NotesStore store = new NotesStore(path);
@@ -414,6 +417,7 @@ public static class Program
                 }
 
                 NoteOverlay layer = first.Overlay;
+                layer.SetHoverOverrideForTest(0);
                 if (layer.DisplayFont != chosenName)
                 {
                     throw new InvalidOperationException("Transparent mode did not use the selected font.");
@@ -435,10 +439,10 @@ public static class Program
                     tint.BackColor != first.BackColor ||
                     !NoteOverlay.GetLayeredWindowAttributes(tint.Handle, out key, out alpha, out flags) ||
                     (flags & 2) == 0 ||
-                    alpha < 75 ||
-                    alpha > 95)
+                    alpha < 175 ||
+                    alpha > 205)
                 {
-                    throw new InvalidOperationException("Tint did not use the original paper color at about 34% opacity.");
+                    throw new InvalidOperationException("Tint did not use the original paper color at about 75% default opacity.");
                 }
 
                 using (Bitmap textBmp = layer.RenderText())
@@ -552,26 +556,156 @@ public static class Program
                     }
                 }
 
+                using (Bitmap lightBmp = layer.RenderText())
+                {
+                    int midX = lightBmp.Width / 2;
+                    if (lightBmp.GetPixel(midX, 0).A != 0 || lightBmp.GetPixel(midX, 1).A != 0 || lightBmp.GetPixel(midX, 2).A != 0)
+                    {
+                        throw new InvalidOperationException("Light-background overlay should remain borderless.");
+                    }
+                }
+
                 RenderArrowPreview(previewLightPath, layer, false);
 
-                // Verify automatic dark-background detection when underlying window is dark/black
+                // Verify hover auto-fade on note body + toggle brightening + disable toggle
+                layer.ApplyFadeImmediateForTest(1.0, false);
+                if (tint.Opacity > 0.08 ||
+                    layer.CurrentTextAlpha > 55 ||
+                    layer.CurrentTextAlpha < 38 ||
+                    toggle.CurrentPresentedOpacity != layer.CurrentTextAlpha)
+                {
+                    throw new InvalidOperationException("Hover fade did not dim overlay background, text, and toggle together.");
+                }
+                RenderArrowPreview(previewHoverPath, layer, false);
+
+                layer.ApplyFadeImmediateForTest(1.0, true);
+                if (tint.Opacity > 0.08 ||
+                    layer.CurrentTextAlpha > 55 ||
+                    toggle.CurrentPresentedOpacity != 255)
+                {
+                    throw new InvalidOperationException("Hovering the exit toggle did not restore toggle brightness.");
+                }
+
+                layer.ApplyFadeImmediateForTest(0.0, false);
+                layer.HoverFadeEnabled = false;
+                layer.SetHoverOverrideForTest(1);
+                if (layer.CurrentFadeProgress != 0.0 || tint.Opacity < 0.65)
+                {
+                    throw new InvalidOperationException("Hover fade did not respect disabled setting.");
+                }
+                layer.HoverFadeEnabled = true;
+                layer.SetHoverOverrideForTest(0);
+
+                // Verify real-time background brightness switching while staying in click-through auto mode
+                layer.SetBackgroundDarkOverrideForTest(1);
+                layer.ApplyFadeImmediateForTest(1.0, false);
+                using (Bitmap dynamicDarkBmp = layer.RenderText())
+                {
+                    int midX = dynamicDarkBmp.Width / 2;
+                    bool hasDynamicBorder = false;
+                    for (int y = 0; y <= 3 && y < dynamicDarkBmp.Height; y++)
+                    {
+                        if (dynamicDarkBmp.GetPixel(midX, y).A >= 40)
+                        {
+                            hasDynamicBorder = true;
+                            break;
+                        }
+                    }
+                    if (!layer.IsDarkBackground || !hasDynamicBorder)
+                    {
+                        throw new InvalidOperationException("Real-time background sensing did not switch hovered overlay to dark ghost style.");
+                    }
+                }
+                layer.SetBackgroundDarkOverrideForTest(0);
+                using (Bitmap dynamicLightBmp = layer.RenderText())
+                {
+                    int midX = dynamicLightBmp.Width / 2;
+                    if (layer.IsDarkBackground ||
+                        dynamicLightBmp.GetPixel(midX, 0).A != 0 ||
+                        dynamicLightBmp.GetPixel(midX, 1).A != 0 ||
+                        dynamicLightBmp.GetPixel(midX, 2).A != 0)
+                    {
+                        throw new InvalidOperationException("Real-time background sensing did not switch back to light borderless style.");
+                    }
+                }
+                layer.SetBackgroundDarkOverrideForTest(-1);
+                layer.ApplyFadeImmediateForTest(0.0, false);
+
+                // Verify automatic dark-background detection keeps original paper color when idle, then fades to light ghost text + silver border on hover
                 below.BackColor = Color.FromArgb(16, 18, 22);
                 other.HideNote();
                 first.SetClickThrough(false);
                 Application.DoEvents();
                 first.SetClickThrough(true);
                 Application.DoEvents();
-                if (!layer.IsDarkBackground || tint.BackColor == first.BackColor)
+                if (!layer.IsDarkBackground || layer.UsesDarkGlassIdle || tint.BackColor != first.BackColor)
                 {
-                    throw new InvalidOperationException("Auto contrast did not switch to dark glass mode over a dark background.");
+                    throw new InvalidOperationException("Auto contrast over dark background should keep original note color when idle.");
                 }
+                using (Bitmap darkIdleBmp = layer.RenderText())
+                {
+                    int midX = darkIdleBmp.Width / 2;
+                    if (darkIdleBmp.GetPixel(midX, 0).A != 0 || darkIdleBmp.GetPixel(midX, 1).A != 0 || darkIdleBmp.GetPixel(midX, 2).A != 0)
+                    {
+                        throw new InvalidOperationException("Auto dark-background idle overlay should remain borderless.");
+                    }
+                }
+                string darkIdlePath = previewDarkPath.EndsWith(".dark.png")
+                    ? previewDarkPath.Substring(0, previewDarkPath.Length - 9) + ".dark-idle.png"
+                    : previewDarkPath + ".idle.png";
+                string darkHoverPath = previewDarkPath.EndsWith(".dark.png")
+                    ? previewDarkPath.Substring(0, previewDarkPath.Length - 9) + ".dark-hover.png"
+                    : previewDarkPath + ".hover.png";
+                RenderArrowPreview(darkIdlePath, layer, true);
 
-                // Also verify explicit light-on-dark contrast style persistence
+                layer.ApplyFadeImmediateForTest(1.0, false);
+                if (tint.Opacity > 0.08 || layer.CurrentTextAlpha < 45 || layer.CurrentTextAlpha > 68)
+                {
+                    throw new InvalidOperationException("Hover fade over dark background did not reach light ghost alpha.");
+                }
+                using (Bitmap darkGhostBmp = layer.RenderText())
+                {
+                    int midX = darkGhostBmp.Width / 2;
+                    bool hasTopBorder = false;
+                    for (int y = 0; y <= 3 && y < darkGhostBmp.Height; y++)
+                    {
+                        if (darkGhostBmp.GetPixel(midX, y).A >= 40)
+                        {
+                            hasTopBorder = true;
+                            break;
+                        }
+                    }
+                    if (!hasTopBorder || darkGhostBmp.GetPixel(0, 0).A != 0)
+                    {
+                        throw new InvalidOperationException("Hovered dark-background overlay did not render a silver rounded border.");
+                    }
+                }
+                RenderArrowPreview(darkHoverPath, layer, true);
+                layer.ApplyFadeImmediateForTest(0.0, false);
+
+                // Also verify explicit light-on-dark glass contrast style persistence
                 first.ChangeOverlayContrast("light");
                 Application.DoEvents();
-                if (layer.ContrastMode != "light" || !layer.IsDarkBackground)
+                if (layer.ContrastMode != "light" || !layer.IsDarkBackground || !layer.UsesDarkGlassIdle || tint.BackColor == first.BackColor)
                 {
-                    throw new InvalidOperationException("Overlay contrast mode did not switch to light.");
+                    throw new InvalidOperationException("Overlay contrast mode did not switch to fixed dark glass.");
+                }
+                using (Bitmap darkBmp = layer.RenderText())
+                {
+                    int midX = darkBmp.Width / 2;
+                    bool hasTopBorder = false;
+                    for (int y = 0; y <= 3 && y < darkBmp.Height; y++)
+                    {
+                        if (darkBmp.GetPixel(midX, y).A >= 40)
+                        {
+                            hasTopBorder = true;
+                            break;
+                        }
+                    }
+                    if (!hasTopBorder || darkBmp.GetPixel(0, 0).A != 0)
+                    {
+                        throw new InvalidOperationException("Fixed dark glass overlay did not render a rounded glass border.");
+                    }
                 }
                 RenderArrowPreview(previewDarkPath, layer, true);
 
@@ -586,6 +720,30 @@ public static class Program
                     throw new InvalidOperationException("Editor did not restore.");
                 }
             }
+        }
+    }
+
+    private static void DrawWithAlpha(Graphics g, Bitmap bmp, int destX, int destY, float alphaFactor)
+    {
+        if (alphaFactor >= 0.999f)
+        {
+            g.DrawImageUnscaled(bmp, destX, destY);
+            return;
+        }
+        ColorMatrix cm = new ColorMatrix();
+        cm.Matrix33 = Math.Max(0f, Math.Min(1f, alphaFactor));
+        using (ImageAttributes ia = new ImageAttributes())
+        {
+            ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            g.DrawImage(
+                bmp,
+                new Rectangle(destX, destY, bmp.Width, bmp.Height),
+                0,
+                0,
+                bmp.Width,
+                bmp.Height,
+                GraphicsUnit.Pixel,
+                ia);
         }
     }
 
@@ -633,9 +791,14 @@ public static class Program
                 }
             }
 
-            g.FillRectangle(tintBrush, 150, 62, layer.Width, layer.Height);
-            g.DrawImageUnscaled(textBmp, 150, 62);
-            g.DrawImageUnscaled(iconBmp, 150 + layer.Toggle.Left - layer.Left, 62 + layer.Toggle.Top - layer.Top);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cornerR = UiTheme.GetVisualCornerRadius(layer.DpiScale);
+            using (GraphicsPath tintPath = UiTheme.CreateRoundedRect(150f, 62f, layer.Width, layer.Height, cornerR))
+            {
+                g.FillPath(tintBrush, tintPath);
+            }
+            DrawWithAlpha(g, textBmp, 150, 62, layer.CurrentTextAlpha / 255f);
+            DrawWithAlpha(g, iconBmp, 150 + layer.Toggle.Left - layer.Left, 62 + layer.Toggle.Top - layer.Top, layer.Toggle.CurrentPresentedOpacity / 255f);
             canvas.Save(path, ImageFormat.Png);
         }
     }
@@ -1158,6 +1321,7 @@ public static class Program
             bool hkOk;
             app.ApplySettings(
                 true,
+                false,
                 DesktopNotes.Colors[3],
                 "Microsoft YaHei",
                 true,
@@ -1168,6 +1332,7 @@ public static class Program
 
             AppSettings reloadedSettings = store.ReadSettings();
             if (!reloadedSettings.muteReminders ||
+                !reloadedSettings.hoverFadeDisabled ||
                 reloadedSettings.defaultColor != DesktopNotes.Colors[3] ||
                 reloadedSettings.defaultFontFamily != "Microsoft YaHei" ||
                 reloadedSettings.hotkeyModifiers != (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT) ||
@@ -1176,6 +1341,18 @@ public static class Program
             {
                 throw new InvalidOperationException("Extended AppSettings failed persistence check.");
             }
+
+            // Re-enable hover auto-fade so the settings preview reflects default behavior
+            app.ApplySettings(
+                true,
+                true,
+                DesktopNotes.Colors[3],
+                "Microsoft YaHei",
+                true,
+                (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                (int)Keys.S,
+                @"D:\Sync\StickyNotes",
+                out hkOk);
 
             using (SettingsForm sf = new SettingsForm(app, true))
             {
@@ -1198,6 +1375,240 @@ public static class Program
                 loaded.tasks[2].remindRepeat != ReminderSchedule.RepeatDaily)
             {
                 throw new InvalidOperationException("Reordered task order did not persist across restart.");
+            }
+        }
+    }
+
+    private static void VerifyV210Theme(string reportPrefix)
+    {
+        // Verify adaptive checkbox accent colors map uniquely per built-in color
+        HashSet<int> argbs = new HashSet<int>();
+        for (int i = 0; i < DesktopNotes.Colors.Length; i++)
+        {
+            Color paperClr = ColorTranslator.FromHtml(DesktopNotes.Colors[i]);
+            Color accent = UiTheme.GetNoteCheckAccent(DesktopNotes.Colors[i], paperClr);
+            if (!argbs.Add(accent.ToArgb()))
+            {
+                throw new InvalidOperationException("Expected distinct adaptive check accent for each color.");
+            }
+        }
+
+        float scale = DpiHelper.GetDpiForControl(null) / 96f;
+        List<ToastActionItem> toastActs = new List<ToastActionItem>();
+        toastActs.Add(new ToastActionItem { Text = "知道了", Primary = false, Handler = null });
+        toastActs.Add(new ToastActionItem { Text = "稍后 5 分钟", Primary = false, Handler = null });
+        toastActs.Add(new ToastActionItem { Text = "标记完成", Primary = true, Handler = null });
+
+        // Render both light & dark toast previews (show first so all child controls handle & paint)
+        using (ReminderToastForm lightToast = new ReminderToastForm(
+            "定时提醒",
+            "21:30 · 每天",
+            "准备下周例会汇报材料并更新进度",
+            Color.FromArgb(62, 108, 176),
+            toastActs,
+            scale,
+            false))
+        {
+            lightToast.Location = new Point(120, 120);
+            lightToast.Show();
+            Application.DoEvents();
+            using (Bitmap lb = lightToast.RenderToBitmap())
+            using (Bitmap lc = new Bitmap(lb.Width + 48, lb.Height + 48))
+            using (Graphics lg = Graphics.FromImage(lc))
+            {
+                if (lightToast.IsDarkTheme)
+                {
+                    throw new InvalidOperationException("Expected light theme toast.");
+                }
+                lg.Clear(Color.FromArgb(238, 241, 246));
+                lg.DrawImageUnscaled(lb, 24, 24);
+                lc.Save(reportPrefix + ".toast-light.png", ImageFormat.Png);
+            }
+            lightToast.Close();
+        }
+
+        using (ReminderToastForm darkToast = new ReminderToastForm(
+            "定时提醒",
+            "21:30 · 每天",
+            "准备下周例会汇报材料并更新进度",
+            Color.FromArgb(62, 108, 176),
+            toastActs,
+            scale,
+            true))
+        {
+            darkToast.Location = new Point(120, 320);
+            darkToast.Show();
+            Application.DoEvents();
+            using (Bitmap db = darkToast.RenderToBitmap())
+            using (Bitmap dc = new Bitmap(db.Width + 48, db.Height + 48))
+            using (Graphics dg = Graphics.FromImage(dc))
+            {
+                if (!darkToast.IsDarkTheme)
+                {
+                    throw new InvalidOperationException("Expected dark theme toast.");
+                }
+                dg.Clear(Color.FromArgb(26, 29, 36));
+                dg.DrawImageUnscaled(db, 24, 24);
+                dc.Save(reportPrefix + ".toast-dark.png", ImageFormat.Png);
+            }
+            darkToast.Close();
+        }
+
+        // Render updated ReminderDialog with non-wrapping "明早 09:00"
+        TaskItem sampleTask = new TaskItem();
+        sampleTask.text = "准备下午评审材料并发送会议纪要";
+        sampleTask.remindAt = ReminderSchedule.FormatIso(DateTime.Now.AddMinutes(45));
+        sampleTask.remindRepeat = ReminderSchedule.RepeatWeekdays;
+        using (ReminderDialog dlg = new ReminderDialog(sampleTask, scale))
+        {
+            dlg.StartPosition = FormStartPosition.Manual;
+            dlg.Location = new Point(120, 120);
+            dlg.Show();
+            Application.DoEvents();
+            using (Bitmap rb = new Bitmap(dlg.Width, dlg.Height))
+            {
+                dlg.DrawToBitmap(rb, new Rectangle(Point.Empty, dlg.Size));
+                rb.Save(reportPrefix + ".reminder-dlg.png", ImageFormat.Png);
+            }
+        }
+    }
+
+    private static void VerifyProductivityFeatures(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        NotesStore store = new NotesStore(dataPath);
+        Note seed = new Note();
+        seed.color = DesktopNotes.Colors[3];
+        seed.x = 120;
+        seed.y = 120;
+        seed.tasks = new List<TaskItem>
+        {
+            new TaskItem
+            {
+                text = "已完成任务A",
+                done = true,
+                remindAt = ReminderSchedule.FormatIso(DateTime.Now.AddHours(2)),
+                remindRepeat = ReminderSchedule.RepeatDaily
+            },
+            new TaskItem { text = "未完成任务B", done = false },
+            new TaskItem { text = "已完成任务C", done = true },
+            new TaskItem { text = "未完成任务D", done = false }
+        };
+        NotesStore.EnsureMetadata(seed);
+        store.Save(new List<Note> { seed });
+
+        using (DesktopNotes app1 = new DesktopNotes(store, null, true))
+        {
+            Paper p1 = app1.Papers[0];
+            if (p1.IsTitleLabelVisible)
+            {
+                throw new InvalidOperationException("Untitled note should keep title label hidden.");
+            }
+            p1.SetTitle("今日工作");
+            if (!p1.IsTitleLabelVisible || p1.TitleDisplayText != "今日工作")
+            {
+                throw new InvalidOperationException("Setting note title did not show title label.");
+            }
+            p1.SetTitle("   ");
+            if (p1.IsTitleLabelVisible || p1.Data.title != null)
+            {
+                throw new InvalidOperationException("Clearing note title did not hide title label.");
+            }
+            p1.SetTitle("今日工作");
+        }
+
+        using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+        {
+            Paper p2 = app2.Papers[0];
+            if (p2.Data.title != "今日工作" || !p2.IsTitleLabelVisible)
+            {
+                throw new InvalidOperationException("Note title did not persist across reload.");
+            }
+            p2.Show();
+            Application.DoEvents();
+            using (Bitmap tb = new Bitmap(p2.Width, p2.Height))
+            using (Bitmap tc = new Bitmap(p2.Width + 64, p2.Height + 64))
+            using (Graphics tg = Graphics.FromImage(tc))
+            {
+                p2.DrawToBitmap(tb, new Rectangle(Point.Empty, p2.Size));
+                tg.Clear(Color.FromArgb(231, 234, 240));
+                tg.DrawImageUnscaled(tb, 32, 32);
+                tc.Save(reportPrefix + ".titled.png", ImageFormat.Png);
+            }
+
+            // 1. Sort done tasks to bottom
+            if (!p2.SortDoneTasksToBottom())
+            {
+                throw new InvalidOperationException("SortDoneTasksToBottom returned false unexpectedly.");
+            }
+            if (p2.Data.tasks[0].text != "未完成任务B" ||
+                p2.Data.tasks[1].text != "未完成任务D" ||
+                p2.Data.tasks[2].text != "已完成任务A" ||
+                p2.Data.tasks[3].text != "已完成任务C")
+            {
+                throw new InvalidOperationException("SortDoneTasksToBottom produced unexpected order.");
+            }
+
+            // 2. Collapse to strip & collapsed transparent overlay preview
+            p2.SetCollapsed(true);
+            Application.DoEvents();
+            if (p2.Height > DpiHelper.Scale(52, p2.CurrentDpiScale) ||
+                !p2.TitleDisplayText.Contains("今日工作") ||
+                !p2.TitleDisplayText.Contains("2/4"))
+            {
+                throw new InvalidOperationException("Collapsed note did not shrink into summary strip.");
+            }
+            using (Bitmap cb = new Bitmap(p2.Width, p2.Height))
+            using (Bitmap cc = new Bitmap(p2.Width + 64, p2.Height + 64))
+            using (Graphics cg = Graphics.FromImage(cc))
+            {
+                p2.DrawToBitmap(cb, new Rectangle(Point.Empty, p2.Size));
+                cg.Clear(Color.FromArgb(231, 234, 240));
+                cg.DrawImageUnscaled(cb, 32, 32);
+                cc.Save(reportPrefix + ".collapsed.png", ImageFormat.Png);
+            }
+
+            p2.SetClickThrough(true);
+            p2.Overlay.SetHoverOverrideForTest(0);
+            Application.DoEvents();
+            RenderArrowPreview(reportPrefix + ".collapsed-overlay.png", p2.Overlay, false);
+            p2.SetClickThrough(false);
+
+            p2.SetCollapsed(false);
+            Application.DoEvents();
+            if (p2.Height < DpiHelper.Scale(120, p2.CurrentDpiScale))
+            {
+                throw new InvalidOperationException("Expanding collapsed note did not restore full height.");
+            }
+
+            // 3. Batch clear completed + batch undo restore in-place with reminder metadata
+            int cleared = p2.ClearCompletedTasks();
+            if (cleared != 2 || p2.Data.tasks.Count != 2 || !p2.UndoBarActive)
+            {
+                throw new InvalidOperationException("ClearCompletedTasks did not remove done items cleanly with undo bar.");
+            }
+            if (!p2.UndoLastTaskDelete() ||
+                p2.Data.tasks.Count != 4 ||
+                p2.Data.tasks[0].text != "未完成任务B" ||
+                p2.Data.tasks[1].text != "未完成任务D" ||
+                p2.Data.tasks[2].text != "已完成任务A" ||
+                p2.Data.tasks[2].remindRepeat != ReminderSchedule.RepeatDaily ||
+                p2.Data.tasks[3].text != "已完成任务C")
+            {
+                throw new InvalidOperationException("Batch undo did not restore cleared completed tasks with metadata.");
+            }
+
+            // 4. Markdown checklist formatting check
+            string expectedMd =
+                "# 今日工作\r\n" +
+                "- [ ] 未完成任务B\r\n" +
+                "- [ ] 未完成任务D\r\n" +
+                "- [x] 已完成任务A\r\n" +
+                "- [x] 已完成任务C";
+            string actualMd = p2.FormatAsMarkdownChecklist();
+            if (actualMd != expectedMd)
+            {
+                throw new InvalidOperationException("FormatAsMarkdownChecklist mismatch: " + actualMd);
             }
         }
     }

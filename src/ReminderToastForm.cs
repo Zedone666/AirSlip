@@ -25,7 +25,9 @@ public class ReminderToastForm : Form
         private readonly Color hoverBack;
         private readonly Color borderColor;
         private readonly Color textColor;
+        private readonly Color parentBack;
         private readonly bool hasBorder;
+        private readonly float cornerRadiusPx;
         private bool hovering;
 
         public NoActivateButton(
@@ -35,7 +37,9 @@ public class ReminderToastForm : Form
             Color hover,
             Color fore,
             Color border,
-            bool drawBorder)
+            Color cardBg,
+            bool drawBorder,
+            float radiusPx)
         {
             Text = text;
             Font = font;
@@ -43,7 +47,9 @@ public class ReminderToastForm : Form
             hoverBack = hover;
             textColor = fore;
             borderColor = border;
+            parentBack = cardBg;
             hasBorder = drawBorder;
+            cornerRadiusPx = radiusPx;
             Cursor = Cursors.Hand;
             SetStyle(
                 ControlStyles.Selectable | ControlStyles.StandardDoubleClick,
@@ -70,15 +76,23 @@ public class ReminderToastForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            using (SolidBrush bg = new SolidBrush(hovering ? hoverBack : normalBack))
+            g.Clear(parentBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            Color bg = hovering ? hoverBack : normalBack;
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 2f), Math.Max(1f, Height - 2f));
+            using (GraphicsPath path = UiTheme.CreateRoundedRect(rect.X, rect.Y, rect.Width, rect.Height, cornerRadiusPx))
             {
-                g.FillRectangle(bg, ClientRectangle);
-            }
-            if (hasBorder)
-            {
-                using (Pen pen = new Pen(borderColor, 1f))
+                using (SolidBrush bgBrush = new SolidBrush(bg))
                 {
-                    g.DrawRectangle(pen, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+                    g.FillPath(bgBrush, path);
+                }
+                if (hasBorder)
+                {
+                    using (Pen pen = new Pen(borderColor, 1f))
+                    {
+                        g.DrawPath(pen, path);
+                    }
                 }
             }
             TextRenderer.DrawText(
@@ -102,6 +116,9 @@ public class ReminderToastForm : Form
     }
 
     private readonly Color accentColor;
+    private readonly Color cardBackColor;
+    private readonly Color cardBorderColor;
+    private readonly bool darkMode;
     private readonly Font titleFont;
     private readonly Font subFont;
     private readonly Font bodyFont;
@@ -116,21 +133,39 @@ public class ReminderToastForm : Form
         Color accent,
         List<ToastActionItem> actions,
         float scale)
+        : this(title, subtitle, body, accent, actions, scale, UiTheme.IsWindowsDarkMode())
+    {
+    }
+
+    public ReminderToastForm(
+        string title,
+        string subtitle,
+        string body,
+        Color accent,
+        List<ToastActionItem> actions,
+        float scale,
+        bool isDarkTheme)
     {
         dpiScale = scale >= 0.5f ? scale : DpiHelper.GetScaleForControl(this);
         accentColor = accent;
+        darkMode = isDarkTheme;
+
+        cardBackColor = darkMode ? Color.FromArgb(44, 48, 60) : Color.White;
+        cardBorderColor = darkMode ? Color.FromArgb(74, 80, 96) : Color.FromArgb(216, 212, 204);
+        Color titleColor = darkMode ? Color.White : Color.FromArgb(36, 34, 30);
+        Color subColor = darkMode ? Color.FromArgb(165, 172, 188) : Color.FromArgb(130, 124, 116);
+        Color bodyColor = darkMode ? Color.FromArgb(224, 228, 236) : Color.FromArgb(62, 58, 52);
 
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
-        BackColor = Color.White;
+        BackColor = cardBackColor;
         DoubleBuffered = true;
 
         int cardW = S(328);
-        int stripeW = S(5);
-        int padL = stripeW + S(14);
+        int padL = S(16);
         int padR = S(14);
         int padT = S(12);
         int padB = S(12);
@@ -142,24 +177,32 @@ public class ReminderToastForm : Form
         btnFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
         closeFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
 
+        float btnRadius = DpiHelper.ScaleF(6f, dpiScale);
+
         NoActivateButton closeBtn = new NoActivateButton(
             "×",
             closeFont,
-            Color.White,
-            Color.FromArgb(240, 236, 230),
-            Color.FromArgb(130, 124, 116),
+            cardBackColor,
+            darkMode ? Color.FromArgb(62, 68, 84) : Color.FromArgb(240, 236, 230),
+            subColor,
             Color.Empty,
-            false);
-        closeBtn.Bounds = new Rectangle(cardW - S(28), S(6), S(22), S(22));
+            cardBackColor,
+            false,
+            DpiHelper.ScaleF(5f, dpiScale));
+        closeBtn.Bounds = new Rectangle(cardW - S(28), S(7), S(22), S(22));
         closeBtn.Click += delegate { Close(); };
         Controls.Add(closeBtn);
+
+        int dotPx = S(8);
+        int titleX = padL + dotPx + S(7);
 
         Label titleLbl = new Label();
         titleLbl.Text = title ?? "提醒";
         titleLbl.Font = titleFont;
-        titleLbl.ForeColor = Color.FromArgb(38, 35, 31);
+        titleLbl.ForeColor = titleColor;
+        titleLbl.BackColor = cardBackColor;
         titleLbl.AutoSize = true;
-        titleLbl.Location = new Point(padL, padT);
+        titleLbl.Location = new Point(titleX, padT);
         Controls.Add(titleLbl);
 
         if (!string.IsNullOrWhiteSpace(subtitle))
@@ -167,9 +210,10 @@ public class ReminderToastForm : Form
             Label subLbl = new Label();
             subLbl.Text = subtitle;
             subLbl.Font = subFont;
-            subLbl.ForeColor = Color.FromArgb(132, 126, 118);
+            subLbl.ForeColor = subColor;
+            subLbl.BackColor = cardBackColor;
             subLbl.AutoSize = true;
-            subLbl.Location = new Point(padL + titleLbl.PreferredWidth + S(8), padT + S(2));
+            subLbl.Location = new Point(titleX + titleLbl.PreferredWidth + S(8), padT + S(2));
             Controls.Add(subLbl);
         }
 
@@ -185,7 +229,8 @@ public class ReminderToastForm : Form
         Label bodyLbl = new Label();
         bodyLbl.Text = safeBody;
         bodyLbl.Font = bodyFont;
-        bodyLbl.ForeColor = Color.FromArgb(62, 58, 52);
+        bodyLbl.ForeColor = bodyColor;
+        bodyLbl.BackColor = cardBackColor;
         bodyLbl.AutoEllipsis = true;
         bodyLbl.Bounds = new Rectangle(padL, bodyY, contentW, bodyH);
         Controls.Add(bodyLbl);
@@ -207,19 +252,42 @@ public class ReminderToastForm : Form
                 int btnW = Math.Max(S(64), textSz.Width + S(18));
                 rightX -= btnW;
 
-                Color btnBack = act.Primary ? accentColor : Color.FromArgb(250, 249, 247);
-                Color btnHover = act.Primary
-                    ? Color.FromArgb(Math.Max(0, accentColor.R - 18), Math.Max(0, accentColor.G - 18), Math.Max(0, accentColor.B - 18))
-                    : Color.FromArgb(238, 235, 229);
-                Color btnFore = act.Primary ? Color.White : Color.FromArgb(56, 52, 46);
+                Color btnBack;
+                Color btnHover;
+                Color btnFore;
+                Color btnBorder;
+                if (act.Primary)
+                {
+                    btnBack = accentColor;
+                    btnHover = UiTheme.BlendColor(accentColor, Color.Black, 0.14);
+                    btnFore = Color.White;
+                    btnBorder = accentColor;
+                }
+                else if (darkMode)
+                {
+                    btnBack = Color.FromArgb(58, 63, 78);
+                    btnHover = Color.FromArgb(72, 78, 96);
+                    btnFore = Color.FromArgb(228, 232, 240);
+                    btnBorder = Color.FromArgb(90, 96, 114);
+                }
+                else
+                {
+                    btnBack = Color.FromArgb(248, 247, 244);
+                    btnHover = Color.FromArgb(238, 235, 229);
+                    btnFore = Color.FromArgb(56, 52, 46);
+                    btnBorder = Color.FromArgb(212, 206, 198);
+                }
+
                 NoActivateButton btn = new NoActivateButton(
                     act.Text,
                     btnFont,
                     btnBack,
                     btnHover,
                     btnFore,
-                    Color.FromArgb(212, 206, 198),
-                    !act.Primary);
+                    btnBorder,
+                    cardBackColor,
+                    !act.Primary,
+                    btnRadius);
                 btn.Bounds = new Rectangle(rightX, btnY, btnW, btnH);
 
                 ToastActionItem captured = act;
@@ -251,16 +319,29 @@ public class ReminderToastForm : Form
         Paint += delegate(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.None;
-            using (SolidBrush stripeBrush = new SolidBrush(accentColor))
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            // Minimalist colored status dot next to title (variant 2)
+            float dotSize = DpiHelper.ScaleF(7.5f, dpiScale);
+            float dotY = padT + (titleLbl.PreferredHeight - dotSize) / 2f;
+            using (SolidBrush dotBrush = new SolidBrush(accentColor))
             {
-                g.FillRectangle(stripeBrush, 0, 0, stripeW, Height);
+                g.FillEllipse(dotBrush, padL, dotY, dotSize, dotSize);
             }
-            using (Pen borderPen = new Pen(Color.FromArgb(210, 204, 194), 1f))
+
+            float radius = UiTheme.GetVisualCornerRadius(dpiScale);
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 2f), Math.Max(1f, Height - 2f));
+            using (GraphicsPath borderPath = UiTheme.CreateRoundedRect(rect.X, rect.Y, rect.Width, rect.Height, radius))
+            using (Pen borderPen = new Pen(cardBorderColor, DpiHelper.ScaleF(1.05f, dpiScale)))
             {
-                g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
+                g.DrawPath(borderPen, borderPath);
             }
         };
+    }
+
+    public bool IsDarkTheme
+    {
+        get { return darkMode; }
     }
 
     protected override bool ShowWithoutActivation
@@ -274,8 +355,33 @@ public class ReminderToastForm : Form
         {
             CreateParams cp = base.CreateParams;
             cp.ExStyle |= NoActivateStyle | TopMostStyle | ToolWindowStyle;
+            cp.ClassStyle |= UiTheme.CS_DROPSHADOW;
             return cp;
         }
+    }
+
+    private void ApplyWindowShape()
+    {
+        if (!IsHandleCreated || Width <= 0 || Height <= 0)
+        {
+            return;
+        }
+        if (!UiTheme.ApplyDwmRoundedCorners(Handle))
+        {
+            UiTheme.ApplyFormRegionFallback(this, UiTheme.GetVisualCornerRadius(dpiScale));
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyWindowShape();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        ApplyWindowShape();
     }
 
     private int S(int px96)
@@ -304,6 +410,7 @@ public class ReminderToastForm : Form
             if (nextScale >= 0.5f)
             {
                 dpiScale = nextScale;
+                ApplyWindowShape();
             }
             return;
         }

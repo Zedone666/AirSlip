@@ -361,7 +361,7 @@ public class DesktopNotes : ApplicationContext
             ? GlobalHotkeyWindow.FormatHotkey((uint)settings.hotkeyModifiers, (Keys)settings.hotkeyKey)
             : "已禁用";
         string info = string.Format(
-            "桌面便签 v2.9.0.0\r\n\r\n"
+            "桌面便签 v2.10.0.0\r\n\r\n"
             + "当前数据目录：\r\n{0}\r\n\r\n"
             + "全局透明穿透快捷键：{1}\r\n"
             + "行内排序快捷键：Alt + ↑ / ↓\r\n"
@@ -382,7 +382,31 @@ public class DesktopNotes : ApplicationContext
         string customDataDir,
         out bool hotkeyRegistered)
     {
+        ApplySettings(
+            mute,
+            !settings.hoverFadeDisabled,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            customDataDir,
+            out hotkeyRegistered);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        string customDataDir,
+        out bool hotkeyRegistered)
+    {
         settings.muteReminders = mute;
+        settings.hoverFadeDisabled = !hoverFadeEnabled;
         settings.defaultColor = defaultColor;
         settings.defaultFontFamily = defaultFont;
         settings.hotkeyDisabled = !hotkeyEnabled;
@@ -392,6 +416,10 @@ public class DesktopNotes : ApplicationContext
         NotesStore.NormalizeSettings(settings);
 
         muteRemindersItem.Checked = settings.muteReminders;
+        for (int i = 0; i < papers.Count; i++)
+        {
+            papers[i].RefreshHoverFadeSetting();
+        }
 
         hotkeyRegistered = true;
         if (hotkeyWindow != null)
@@ -532,6 +560,34 @@ public class DesktopNotes : ApplicationContext
     {
         ContextMenuStrip menu = new ContextMenuStrip();
         menu.Items.Add("添加待办", null, delegate { paper.AddTask(); });
+        ToolStripMenuItem titleItem = new ToolStripMenuItem("设置标题...", null, delegate { paper.BeginTitleEdit(); });
+        ToolStripMenuItem collapseItem = new ToolStripMenuItem("折叠便签", null, delegate { paper.ToggleCollapsed(); });
+        menu.Items.Add(titleItem);
+        menu.Items.Add(collapseItem);
+        menu.Items.Add(new ToolStripSeparator());
+
+        ToolStripMenuItem organizeMenu = new ToolStripMenuItem("整理待办");
+        ToolStripMenuItem sortDoneItem = new ToolStripMenuItem("已完成沉底", null, delegate { paper.SortDoneTasksToBottom(); });
+        ToolStripMenuItem clearDoneItem = new ToolStripMenuItem("清理已完成待办", null, delegate { paper.ClearCompletedTasks(); });
+        ToolStripMenuItem copyMdItem = new ToolStripMenuItem("复制为清单（Markdown）", null, delegate { paper.CopyChecklistToClipboard(); });
+        organizeMenu.DropDownItems.Add(sortDoneItem);
+        organizeMenu.DropDownItems.Add(clearDoneItem);
+        organizeMenu.DropDownItems.Add(new ToolStripSeparator());
+        organizeMenu.DropDownItems.Add(copyMdItem);
+        menu.Items.Add(organizeMenu);
+        menu.Items.Add(new ToolStripSeparator());
+
+        menu.Opening += delegate
+        {
+            titleItem.Text = string.IsNullOrWhiteSpace(paper.Data.title) ? "设置标题..." : "修改标题...";
+            collapseItem.Text = paper.Data.collapsed ? "展开便签" : "折叠便签";
+            int doneCount = paper.CountCompletedTasks();
+            sortDoneItem.Enabled = doneCount > 0 && paper.Data.tasks.Count > 1;
+            clearDoneItem.Enabled = doneCount > 0;
+            clearDoneItem.Text = doneCount > 0 ? string.Format("清理已完成待办（{0} 项）", doneCount) : "清理已完成待办";
+            copyMdItem.Enabled = !string.IsNullOrWhiteSpace(paper.FormatAsMarkdownChecklist());
+        };
+
         menu.Items.Add(ColorChoices("更换颜色", delegate(string color) { paper.Recolor(color); }));
 
         ToolStripMenuItem fontMenu = new ToolStripMenuItem("更换字体");
@@ -574,8 +630,8 @@ public class DesktopNotes : ApplicationContext
 
         // Overlay opacity submenu
         ToolStripMenuItem opacityMenu = new ToolStripMenuItem("穿透透明度");
-        double[] opacityValues = new double[] { 0.20, 0.34, 0.50, 0.65 };
-        string[] opacityLabels = new string[] { "20%（高透明）", "34%（默认）", "50%（平衡）", "65%（高遮盖）" };
+        double[] opacityValues = new double[] { 0.34, 0.55, 0.75, 0.88 };
+        string[] opacityLabels = new string[] { "34%（偏透）", "55%（适中）", "75%（默认）", "88%（清晰）" };
         for (int i = 0; i < opacityValues.Length; i++)
         {
             double val = opacityValues[i];
@@ -583,7 +639,7 @@ public class DesktopNotes : ApplicationContext
             opacityMenu.DropDownItems.Add(opItem);
             menu.Opening += delegate
             {
-                double cur = paper.Data.overlayOpacity > 0 ? paper.Data.overlayOpacity : 0.34;
+                double cur = paper.Data.overlayOpacity > 0 ? paper.Data.overlayOpacity : NoteOverlay.DefaultIdleOpacity;
                 opItem.Checked = Math.Abs(cur - val) < 0.03;
             };
         }
@@ -591,9 +647,9 @@ public class DesktopNotes : ApplicationContext
 
         // Overlay contrast submenu
         ToolStripMenuItem contrastMenu = new ToolStripMenuItem("穿透文字样式");
-        ToolStripMenuItem autoTextItem = new ToolStripMenuItem("自动适配深浅背景（默认）", null, delegate { paper.ChangeOverlayContrast("auto"); });
-        ToolStripMenuItem darkTextItem = new ToolStripMenuItem("深色字（固定浅色背景模式）", null, delegate { paper.ChangeOverlayContrast("force-dark"); });
-        ToolStripMenuItem lightTextItem = new ToolStripMenuItem("浅色字（固定黑色/深色背景模式）", null, delegate { paper.ChangeOverlayContrast("light"); });
+        ToolStripMenuItem autoTextItem = new ToolStripMenuItem("自动（平时原色，黑底悬停浅色轮廓）（默认）", null, delegate { paper.ChangeOverlayContrast("auto"); });
+        ToolStripMenuItem darkTextItem = new ToolStripMenuItem("固定原色纸底（始终深色字）", null, delegate { paper.ChangeOverlayContrast("force-dark"); });
+        ToolStripMenuItem lightTextItem = new ToolStripMenuItem("固定深色玻璃（始终浅色字）", null, delegate { paper.ChangeOverlayContrast("light"); });
         contrastMenu.DropDownItems.Add(autoTextItem);
         contrastMenu.DropDownItems.Add(darkTextItem);
         contrastMenu.DropDownItems.Add(lightTextItem);

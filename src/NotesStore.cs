@@ -177,11 +177,20 @@ public class NotesStore
         {
             return;
         }
+        if (string.IsNullOrWhiteSpace(note.title))
+        {
+            note.title = null;
+        }
+        else
+        {
+            string trimmedTitle = note.title.Trim();
+            note.title = trimmedTitle.Length > 80 ? trimmedTitle.Substring(0, 80) : trimmedTitle;
+        }
         if (note.width != 0 && (note.width < 200 || note.width > 640))
         {
             note.width = 0;
         }
-        if (note.overlayOpacity != 0 && (note.overlayOpacity < 0.15 || note.overlayOpacity > 0.85))
+        if (note.overlayOpacity != 0 && (note.overlayOpacity < 0.15 || note.overlayOpacity > 0.95))
         {
             note.overlayOpacity = 0;
         }
@@ -247,6 +256,8 @@ public class NotesStore
     public static string ComputeContentSignature(Note note)
     {
         StringBuilder sb = new StringBuilder();
+        sb.Append(note.title ?? string.Empty);
+        sb.Append('|');
         sb.Append(note.color ?? string.Empty);
         sb.Append('|');
         sb.Append(note.fontFamily ?? string.Empty);
@@ -275,6 +286,7 @@ public class NotesStore
         copy.createdAt = assignNewId
             ? DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
             : source.createdAt;
+        copy.title = source.title;
         copy.color = source.color;
         copy.fontFamily = source.fontFamily;
         copy.x = source.x;
@@ -282,6 +294,7 @@ public class NotesStore
         copy.width = source.width;
         copy.pinned = source.pinned;
         copy.closed = source.closed;
+        copy.collapsed = source.collapsed;
         copy.overlayOpacity = source.overlayOpacity;
         copy.overlayContrast = source.overlayContrast;
         copy.timerVisible = source.timerVisible;
