@@ -23,42 +23,45 @@ public class ReminderDialog : Form
         selectedRepeatField = ReminderSchedule.RepeatNone;
 
         AutoScaleMode = AutoScaleMode.None;
-        Text = "设置定时提醒";
+        Text = Lang.T("设置定时提醒", "Set Reminder");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Color.FromArgb(250, 249, 246);
-        Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular);
+        string uiFont = Lang.UiFontName;
+        Font = new Font(uiFont, 9.5f, FontStyle.Regular);
 
         int pad = S(16);
-        int width = S(404);
+        int width = Lang.IsEnglish ? S(420) : S(404);
         int innerW = width - pad * 2;
         int y = pad;
 
         string preview = (task != null && !string.IsNullOrWhiteSpace(task.text))
             ? task.text.Replace("\r", " ").Replace("\n", " ").Trim()
-            : "（空白待办）";
+            : Lang.T("（空白待办）", "(Empty task)");
 
         taskPreviewLabel = new Label();
-        taskPreviewLabel.Text = "待办：" + preview;
+        taskPreviewLabel.Text = Lang.T("待办：", "Task: ") + preview;
         taskPreviewLabel.AutoEllipsis = true;
         taskPreviewLabel.ForeColor = Color.FromArgb(56, 52, 46);
-        taskPreviewLabel.Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+        taskPreviewLabel.Font = new Font(uiFont, 9.5f, FontStyle.Bold);
         taskPreviewLabel.Bounds = new Rectangle(pad, y, innerW, S(22));
         Controls.Add(taskPreviewLabel);
         y += S(28);
 
         Label quickTitle = new Label();
-        quickTitle.Text = "快捷设定";
+        quickTitle.Text = Lang.T("快捷设定", "Quick Presets");
         quickTitle.ForeColor = Color.FromArgb(110, 104, 96);
         quickTitle.Bounds = new Rectangle(pad, y, innerW, S(18));
         Controls.Add(quickTitle);
         y += S(22);
 
-        string[] presetLabels = new string[] { "10分钟后", "30分钟后", "1小时后", "下一整点", "明早 09:00" };
-        int presetW = S(70);
+        string[] presetLabels = Lang.IsEnglish
+            ? new string[] { "+10 min", "+30 min", "+1 hour", "Next hour", "9 AM tmrw" }
+            : new string[] { "10分钟后", "30分钟后", "1小时后", "下一整点", "明早 09:00" };
+        int presetW = Lang.IsEnglish ? S(73) : S(70);
         int presetGap = S(5);
         for (int i = 0; i < presetLabels.Length; i++)
         {
@@ -73,7 +76,7 @@ public class ReminderDialog : Form
             b.BorderColor = Color.FromArgb(210, 204, 194);
             b.TextColor = Color.FromArgb(52, 48, 42);
             b.DrawBorder = true;
-            b.Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
+            b.Font = new Font(uiFont, 8.5f, FontStyle.Regular);
             b.Bounds = new Rectangle(pad + i * (presetW + presetGap), y, presetW, S(28));
             b.Click += delegate { ApplyPreset(idx); };
             Controls.Add(b);
@@ -81,7 +84,8 @@ public class ReminderDialog : Form
         y += S(40);
 
         Label timeTitle = new Label();
-        timeTitle.Text = "提醒日期与时间";
+        timeTitle.UseMnemonic = false;
+        timeTitle.Text = Lang.T("提醒日期与时间", "Date & Time");
         timeTitle.ForeColor = Color.FromArgb(110, 104, 96);
         timeTitle.Bounds = new Rectangle(pad, y, innerW, S(18));
         Controls.Add(timeTitle);
@@ -102,7 +106,7 @@ public class ReminderDialog : Form
         y += S(36);
 
         Label repeatTitle = new Label();
-        repeatTitle.Text = "重复规则";
+        repeatTitle.Text = Lang.T("重复规则", "Repeat");
         repeatTitle.ForeColor = Color.FromArgb(110, 104, 96);
         repeatTitle.Bounds = new Rectangle(pad, y, innerW, S(18));
         Controls.Add(repeatTitle);
@@ -110,13 +114,21 @@ public class ReminderDialog : Form
 
         repeatBox = new ComboBox();
         repeatBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        repeatBox.Items.AddRange(new object[]
-        {
-            "单次提醒",
-            "每天重复",
-            "工作日（周一至周五）",
-            "每周重复"
-        });
+        repeatBox.Items.AddRange(Lang.IsEnglish
+            ? new object[]
+            {
+                "Once",
+                "Daily",
+                "Weekdays (Mon–Fri)",
+                "Weekly"
+            }
+            : new object[]
+            {
+                "单次提醒",
+                "每天重复",
+                "工作日（周一至周五）",
+                "每周重复"
+            });
         repeatBox.Bounds = new Rectangle(pad, y, innerW, S(28));
         Controls.Add(repeatBox);
         y += S(42);
@@ -149,7 +161,7 @@ public class ReminderDialog : Form
         }
 
         RoundedButton clearRb = new RoundedButton();
-        clearRb.Text = "清除提醒";
+        clearRb.Text = Lang.T("清除提醒", "Clear Reminder");
         clearRb.Enabled = hasExisting;
         clearRb.CornerRadius96 = 6f;
         clearRb.DpiScale = dpiScale;
@@ -161,7 +173,7 @@ public class ReminderDialog : Form
         clearRb.DisabledBackColor = Color.FromArgb(246, 245, 242);
         clearRb.DisabledTextColor = Color.Gray;
         clearRb.DrawBorder = true;
-        clearRb.Bounds = new Rectangle(pad, y, S(86), S(30));
+        clearRb.Bounds = new Rectangle(pad, y, Lang.IsEnglish ? S(112) : S(86), S(30));
         clearRb.Click += delegate
         {
             clearedField = true;
@@ -172,7 +184,7 @@ public class ReminderDialog : Form
         Controls.Add(clearButton);
 
         RoundedButton saveRb = new RoundedButton();
-        saveRb.Text = "保存";
+        saveRb.Text = Lang.T("保存", "Save");
         saveRb.CornerRadius96 = 6f;
         saveRb.DpiScale = dpiScale;
         saveRb.FillColor = Color.FromArgb(62, 108, 176);
@@ -195,7 +207,7 @@ public class ReminderDialog : Form
         Controls.Add(saveButton);
 
         RoundedButton cancelRb = new RoundedButton();
-        cancelRb.Text = "取消";
+        cancelRb.Text = Lang.T("取消", "Cancel");
         cancelRb.CornerRadius96 = 6f;
         cancelRb.DpiScale = dpiScale;
         cancelRb.FillColor = Color.White;
@@ -204,7 +216,7 @@ public class ReminderDialog : Form
         cancelRb.BorderColor = Color.FromArgb(204, 198, 188);
         cancelRb.TextColor = Color.FromArgb(56, 52, 46);
         cancelRb.DrawBorder = true;
-        cancelRb.Bounds = new Rectangle(width - pad - S(76) - S(8) - S(72), y, S(72), S(30));
+        cancelRb.Bounds = new Rectangle(width - pad - S(76) - S(8) - S(74), y, S(74), S(30));
         cancelRb.Click += delegate
         {
             DialogResult = DialogResult.Cancel;
@@ -319,23 +331,30 @@ public class TimerConfigDialog : Form
         dpiScale = scale >= 0.5f ? scale : 1f;
 
         AutoScaleMode = AutoScaleMode.None;
-        Text = pomodoroMode ? "设置番茄钟周期" : "自定义倒计时";
+        Text = pomodoroMode
+            ? Lang.T("设置番茄钟周期", "Pomodoro Settings")
+            : Lang.T("自定义倒计时", "Custom Countdown");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Color.FromArgb(250, 249, 246);
-        Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular);
+        Font = new Font(Lang.UiFontName, 9.5f, FontStyle.Regular);
 
         int pad = S(16);
-        int width = S(268);
+        int width = Lang.IsEnglish ? S(300) : S(268);
+        int labelW = Lang.IsEnglish ? S(156) : S(130);
+        int inputX = pad + labelW + S(8);
+        int inputW = width - pad - inputX;
         int y = pad;
 
         Label lbl1 = new Label();
-        lbl1.Text = pomodoroMode ? "专注时长（分钟）" : "小时（0-23）";
+        lbl1.Text = pomodoroMode
+            ? Lang.T("专注时长（分钟）", "Focus duration (min)")
+            : Lang.T("小时（0-23）", "Hours (0–23)");
         lbl1.ForeColor = Color.FromArgb(62, 56, 49);
-        lbl1.Bounds = new Rectangle(pad, y, S(130), S(24));
+        lbl1.Bounds = new Rectangle(pad, y, labelW, S(24));
         lbl1.TextAlign = ContentAlignment.MiddleLeft;
         Controls.Add(lbl1);
 
@@ -343,14 +362,16 @@ public class TimerConfigDialog : Form
         firstInput.Minimum = pomodoroMode ? 1 : 0;
         firstInput.Maximum = pomodoroMode ? 180 : 23;
         firstInput.Value = Math.Max((int)firstInput.Minimum, Math.Min((int)firstInput.Maximum, val1));
-        firstInput.Bounds = new Rectangle(pad + S(138), y, S(98), S(26));
+        firstInput.Bounds = new Rectangle(inputX, y, inputW, S(26));
         Controls.Add(firstInput);
         y += S(36);
 
         Label lbl2 = new Label();
-        lbl2.Text = pomodoroMode ? "休息时长（分钟）" : "分钟（0-59）";
+        lbl2.Text = pomodoroMode
+            ? Lang.T("休息时长（分钟）", "Break duration (min)")
+            : Lang.T("分钟（0-59）", "Minutes (0–59)");
         lbl2.ForeColor = Color.FromArgb(62, 56, 49);
-        lbl2.Bounds = new Rectangle(pad, y, S(130), S(24));
+        lbl2.Bounds = new Rectangle(pad, y, labelW, S(24));
         lbl2.TextAlign = ContentAlignment.MiddleLeft;
         Controls.Add(lbl2);
 
@@ -358,12 +379,12 @@ public class TimerConfigDialog : Form
         secondInput.Minimum = pomodoroMode ? 1 : 0;
         secondInput.Maximum = pomodoroMode ? 60 : 59;
         secondInput.Value = Math.Max((int)secondInput.Minimum, Math.Min((int)secondInput.Maximum, val2));
-        secondInput.Bounds = new Rectangle(pad + S(138), y, S(98), S(26));
+        secondInput.Bounds = new Rectangle(inputX, y, inputW, S(26));
         Controls.Add(secondInput);
         y += S(42);
 
         RoundedButton okBtn = new RoundedButton();
-        okBtn.Text = "确定";
+        okBtn.Text = Lang.T("确定", "OK");
         okBtn.CornerRadius96 = 6f;
         okBtn.DpiScale = dpiScale;
         okBtn.FillColor = Color.FromArgb(62, 108, 176);
@@ -376,7 +397,12 @@ public class TimerConfigDialog : Form
         {
             if (!isPomodoro && ((int)firstInput.Value * 60 + (int)secondInput.Value) <= 0)
             {
-                MessageBox.Show(this, "倒计时总时长至少为 1 分钟。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(
+                    this,
+                    Lang.T("倒计时总时长至少为 1 分钟。", "Total countdown must be at least 1 minute."),
+                    Lang.T("提示", "Notice"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
                 return;
             }
             DialogResult = DialogResult.OK;
@@ -385,7 +411,7 @@ public class TimerConfigDialog : Form
         Controls.Add(okBtn);
 
         RoundedButton cancelBtn = new RoundedButton();
-        cancelBtn.Text = "取消";
+        cancelBtn.Text = Lang.T("取消", "Cancel");
         cancelBtn.CornerRadius96 = 6f;
         cancelBtn.DpiScale = dpiScale;
         cancelBtn.FillColor = Color.White;

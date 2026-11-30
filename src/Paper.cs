@@ -36,7 +36,7 @@ public class Paper : Form
     private readonly Label timerClockLabel;
     private readonly PaperButton timerPlayButton;
     private readonly PaperButton timerResetButton;
-    private readonly ContextMenuStrip timerMenu;
+    private ContextMenuStrip timerMenu;
     private readonly System.Windows.Forms.Timer timerTicker;
     private readonly NoteTimerController timerController;
     private readonly Panel undoBar;
@@ -53,7 +53,7 @@ public class Paper : Form
     private Font timerModeFont;
     private Font timerClockFont;
     private Font undoFont;
-    private readonly ContextMenuStrip menu;
+    private ContextMenuStrip menu;
     private readonly ToolTip tips;
     private readonly PaperButton passthroughButton;
     private readonly PaperButton pinButton;
@@ -114,15 +114,16 @@ public class Paper : Form
         minimizeButton = new PaperButton("minimize");
         closeButton = new PaperButton("close");
 
-        string family = string.IsNullOrEmpty(note.fontFamily) ? "Microsoft YaHei UI" : note.fontFamily;
+        string uiFontName = Lang.UiFontName;
+        string family = string.IsNullOrEmpty(note.fontFamily) ? uiFontName : note.fontFamily;
         noteFont = CreateSafeFont(family, 10f, FontStyle.Regular);
         Font = noteFont;
         strike = new Font(noteFont, FontStyle.Strikeout);
-        titleFont = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold);
-        badgeFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular);
-        timerModeFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular);
-        timerClockFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
-        undoFont = new Font("Microsoft YaHei UI", 8.4f, FontStyle.Regular);
+        titleFont = new Font(uiFontName, 9.2f, FontStyle.Bold);
+        badgeFont = new Font(uiFontName, 8.2f, FontStyle.Regular);
+        timerModeFont = new Font(uiFontName, 8.2f, FontStyle.Regular);
+        timerClockFont = new Font(uiFontName, 10.5f, FontStyle.Bold);
+        undoFont = new Font(uiFontName, 8.4f, FontStyle.Regular);
 
         undoHideTimer = new System.Windows.Forms.Timer();
         undoHideTimer.Interval = 6000;
@@ -357,6 +358,8 @@ public class Paper : Form
         RelayoutRows(false);
         FitPaper(new Point(Coordinate(note.x), Coordinate(note.y)));
         ApplyColor();
+        ApplyLocalizedStaticUi();
+        RefreshPin();
         RefreshTitleUi();
 
         FormClosing += delegate(object sender, FormClosingEventArgs e)
@@ -448,7 +451,108 @@ public class Paper : Form
         }
         catch
         {
-            return new Font("Microsoft YaHei UI", ptSize, style);
+            return new Font(Lang.UiFontName, ptSize, style);
+        }
+    }
+
+    private void ApplyLocalizedStaticUi()
+    {
+        Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+        blank.Text = Lang.T("双击添加待办", "Double-click to add a task");
+        undoActionBtn.Text = Lang.T("撤销 (Ctrl+Z)", "Undo (Ctrl+Z)");
+
+        timerToggleButton.AccessibleName = Lang.T("展开或收起计时器", "Show or hide timer");
+        tips.SetToolTip(timerToggleButton, Lang.T("计时器（倒计时 / 番茄钟 / 正计时）", "Timer (Countdown / Pomodoro / Stopwatch)"));
+        tips.SetToolTip(timerModeButton, Lang.T("切换计时模式与预设时长", "Switch timer mode and presets"));
+        tips.SetToolTip(timerClockLabel, Lang.T("点击开始或暂停计时", "Click to start or pause timer"));
+        timerPlayButton.AccessibleName = Lang.T("开始或暂停计时", "Start or pause timer");
+        tips.SetToolTip(timerPlayButton, Lang.T("开始 / 暂停", "Start / Pause"));
+        timerResetButton.AccessibleName = Lang.T("复位计时器", "Reset timer");
+        tips.SetToolTip(timerResetButton, Lang.T("复位", "Reset"));
+
+        passthroughButton.AccessibleName = Lang.T("开启这张便签的透明穿透", "Enable transparent click-through for this note");
+        minimizeButton.AccessibleName = Lang.T("最小化到系统托盘", "Minimize to tray");
+        closeButton.AccessibleName = Lang.T("关闭便签", "Close note");
+        tips.SetToolTip(passthroughButton, Lang.T("开启透明穿透", "Transparent click-through"));
+        tips.SetToolTip(minimizeButton, minimizeButton.AccessibleName);
+        tips.SetToolTip(closeButton, closeButton.AccessibleName);
+    }
+
+    public void RefreshLanguageUi()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+        ApplyLocalizedStaticUi();
+
+        if (undoBarActive && lastDeletedBatch != null && lastDeletedBatch.Count > 0)
+        {
+            if (lastDeletedBatch.Count > 1)
+            {
+                undoLabel.Text = string.Format(Lang.T("已清理 {0} 项已完成", "Cleared {0} done"), lastDeletedBatch.Count);
+            }
+            else if (lastDeletedBatch[0] != null && lastDeletedBatch[0].Task != null)
+            {
+                string snippet = (lastDeletedBatch[0].Task.text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+                undoLabel.Text = Lang.T("已删除：", "Deleted: ") + snippet;
+            }
+        }
+
+        foreach (Control c in tasks.Controls)
+        {
+            Panel row = c as Panel;
+            if (row == null)
+            {
+                continue;
+            }
+            CheckBox check = row.Controls.Count > 0 ? row.Controls[0] as CheckBox : null;
+            TextBox edit = row.Controls.Count > 1 ? row.Controls[1] as TextBox : null;
+            PaperButton delBtn = row.Controls.Count > 2 ? row.Controls[2] as PaperButton : null;
+            PaperButton remBtn = row.Controls.Count > 3 ? row.Controls[3] as PaperButton : null;
+            Label badge = row.Controls.Count > 4 ? row.Controls[4] as Label : null;
+            Control grip = row.Controls.Count > 5 ? row.Controls[5] : null;
+            TaskItem task = row.Tag as TaskItem;
+
+            if (check != null) check.AccessibleName = Lang.T("完成待办", "Complete task");
+            if (edit != null) edit.AccessibleName = Lang.T("待办内容", "Task content");
+            if (delBtn != null)
+            {
+                delBtn.AccessibleName = Lang.T("删除待办", "Delete task");
+                tips.SetToolTip(delBtn, Lang.T("删除此待办", "Delete task"));
+            }
+            if (badge != null)
+            {
+                tips.SetToolTip(badge, Lang.T("点击修改或清除提醒", "Click to edit or clear reminder"));
+            }
+            if (grip != null)
+            {
+                grip.AccessibleName = Lang.T("拖动排序", "Drag to reorder");
+                tips.SetToolTip(grip, Lang.T("上下拖动调整顺序（编辑时也可按 Alt+↑ / ↓）", "Drag vertically to reorder (or Alt+Up/Down while editing)"));
+            }
+            if (task != null)
+            {
+                ApplyRowReminderState(task, remBtn, badge);
+            }
+        }
+
+        ContextMenuStrip prevMenu = menu;
+        menu = app.PaperMenu(this);
+        ContextMenuStrip = menu;
+        if (prevMenu != null)
+        {
+            prevMenu.Dispose();
+        }
+
+        RefreshPin();
+        RefreshTimerUi();
+        RefreshTitleUi();
+        LayoutUndoBarControls();
+        LayoutTimerBarControls();
+        RelayoutRows(true);
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
         }
     }
 
@@ -579,7 +683,7 @@ public class Paper : Form
         int barH = undoBar.Height > 0 ? undoBar.Height : S(UndoBarHeight96);
         int padH = S(6);
         int dismissW = S(20);
-        int actionW = S(82);
+        int actionW = Lang.IsEnglish ? S(96) : S(82);
         int btnH = S(22);
         int btnY = (barH - btnH) / 2;
         undoDismissBtn.Bounds = new Rectangle(barW - dismissW - S(4), btnY, dismissW, btnH);
@@ -592,7 +696,9 @@ public class Paper : Form
         int barW = Math.Max(S(140), Width - Padding.Left - Padding.Right);
         int barH = timerBar.Height > 0 ? timerBar.Height : S(TimerBarHeight96);
         int padX = S(6);
-        int modeW = barW < S(215) ? S(50) : S(58);
+        int modeW = Lang.IsEnglish
+            ? (barW < S(230) ? S(56) : S(68))
+            : (barW < S(215) ? S(50) : S(58));
         int modeH = S(24);
         int ctrlTop = (barH - modeH) / 2;
 
@@ -943,7 +1049,9 @@ public class Paper : Form
     public void RefreshPin()
     {
         pinButton.Locked = Data.pinned;
-        pinButton.AccessibleName = Data.pinned ? "取消置顶" : "锁定在其他窗口上方";
+        pinButton.AccessibleName = Data.pinned
+            ? Lang.T("取消置顶", "Unpin")
+            : Lang.T("锁定在其他窗口上方", "Keep on top");
         tips.SetToolTip(pinButton, pinButton.AccessibleName);
         pinButton.Invalidate();
     }
@@ -1050,6 +1158,7 @@ public class Paper : Form
         m.Items.Add(new ToolStripSeparator());
 
         int[] quickMins = new int[] { 5, 15, 25, 45 };
+        List<ToolStripMenuItem> quickItems = new List<ToolStripMenuItem>();
         for (int i = 0; i < quickMins.Length; i++)
         {
             int qm = quickMins[i];
@@ -1059,10 +1168,11 @@ public class Paper : Form
                 timerController.SetCountdownMinutes(qm);
                 OnTimerSettingsChanged();
             });
+            quickItems.Add(qItem);
             m.Items.Add(qItem);
         }
 
-        m.Items.Add("自定义倒计时...", null, delegate
+        ToolStripItem customCountdownItem = m.Items.Add("自定义倒计时...", null, delegate
         {
             int customMins;
             if (TimerConfigDialog.ShowCountdownDialog(this, timerController.CountdownMinutes, dpiScale, out customMins))
@@ -1095,11 +1205,20 @@ public class Paper : Form
 
         m.Opening += delegate
         {
+            countdownItem.Text = Lang.T("倒计时模式", "Countdown");
+            pomodoroItem.Text = Lang.T("番茄钟循环", "Pomodoro Cycle");
+            stopwatchItem.Text = Lang.T("正计时模式", "Stopwatch");
+            for (int i = 0; i < quickItems.Count; i++)
+            {
+                int qm = quickMins[i];
+                quickItems[i].Text = string.Format(Lang.T("快速倒计时 {0} 分钟", "Quick {0} min countdown"), qm);
+            }
+            customCountdownItem.Text = Lang.T("自定义倒计时...", "Custom Countdown...");
             countdownItem.Checked = timerController.Mode == NoteTimerController.ModeCountdown;
             pomodoroItem.Checked = timerController.Mode == NoteTimerController.ModePomodoro;
             stopwatchItem.Checked = timerController.Mode == NoteTimerController.ModeStopwatch;
             pomoConfigItem.Text = string.Format(
-                "设置番茄周期（当前 {0}+{1} 分）...",
+                Lang.T("设置番茄周期（当前 {0}+{1} 分）...", "Pomodoro Settings ({0}+{1} min)..."),
                 timerController.PomodoroFocusMinutes,
                 timerController.PomodoroBreakMinutes);
         };
@@ -1495,7 +1614,7 @@ public class Paper : Form
         }
         string baseLabel = !string.IsNullOrWhiteSpace(Data.title)
             ? Data.title.Trim()
-            : (firstUndone ?? firstAny ?? "便签");
+            : (firstUndone ?? firstAny ?? Lang.T("便签", "Note"));
         string progress = total > 0 ? string.Format(" · {0}/{1}", done, total) : string.Empty;
         return "▸ " + baseLabel + progress;
     }
@@ -1516,13 +1635,13 @@ public class Paper : Form
         {
             titleLabel.Text = BuildCollapsedSummary();
             titleLabel.Visible = true;
-            tips.SetToolTip(titleLabel, "双击顶部展开便签");
+            tips.SetToolTip(titleLabel, Lang.T("双击顶部展开便签", "Double-click top bar to expand"));
         }
         else if (!string.IsNullOrWhiteSpace(Data.title))
         {
             titleLabel.Text = Data.title.Trim();
             titleLabel.Visible = true;
-            tips.SetToolTip(titleLabel, "双击标题修改（双击顶部右侧可折叠）");
+            tips.SetToolTip(titleLabel, Lang.T("双击标题修改（双击顶部右侧可折叠）", "Double-click title to edit (double-click top bar to collapse)"));
         }
         else
         {
@@ -1687,7 +1806,7 @@ public class Paper : Form
             rowsToRemove[i].Dispose();
         }
 
-        ShowUndoBarForBatch(batch, string.Format("已清理 {0} 项已完成", batch.Count));
+        ShowUndoBarForBatch(batch, string.Format(Lang.T("已清理 {0} 项已完成", "Cleared {0} done"), batch.Count));
         RelayoutRows(true);
         RefreshTitleUi();
         app.Save();
@@ -1949,7 +2068,7 @@ public class Paper : Form
         entry.Index = deletedIndex;
         batch.Add(entry);
         string snippet = (deletedTask.text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
-        ShowUndoBarForBatch(batch, "已删除：" + snippet);
+        ShowUndoBarForBatch(batch, Lang.T("已删除：", "Deleted: ") + snippet);
     }
 
     private void ShowUndoBarForBatch(List<DeletedTaskEntry> batch, string message)
@@ -2316,8 +2435,10 @@ public class Paper : Form
         if (remBtn != null && !remBtn.IsDisposed)
         {
             remBtn.Locked = hasReminder;
-            remBtn.AccessibleName = hasReminder ? "编辑或清除提醒" : "设置定时提醒";
-            tips.SetToolTip(remBtn, hasReminder ? ("已设提醒：" + text) : "设置定时提醒");
+            remBtn.AccessibleName = hasReminder
+                ? Lang.T("编辑或清除提醒", "Edit or clear reminder")
+                : Lang.T("设置定时提醒", "Set reminder");
+            tips.SetToolTip(remBtn, hasReminder ? (Lang.T("已设提醒：", "Reminder: ") + text) : Lang.T("设置定时提醒", "Set reminder"));
             remBtn.Invalidate();
         }
         if (badge != null && !badge.IsDisposed)
@@ -2383,7 +2504,7 @@ public class Paper : Form
         check.DpiScale = dpiScale;
         check.PaperBackColor = BackColor;
         check.AccentColor = UiTheme.GetNoteCheckAccent(Data.color, BackColor);
-        check.AccessibleName = "完成待办";
+        check.AccessibleName = Lang.T("完成待办", "Complete task");
 
         TextBox edit = new TextBox();
         edit.Multiline = true;
@@ -2391,15 +2512,15 @@ public class Paper : Form
         edit.BorderStyle = BorderStyle.None;
         edit.BackColor = BackColor;
         edit.Text = task.text;
-        edit.AccessibleName = "待办内容";
+        edit.AccessibleName = Lang.T("待办内容", "Task content");
 
         PaperButton deleteBtn = new PaperButton("delete-task");
-        deleteBtn.AccessibleName = "删除待办";
+        deleteBtn.AccessibleName = Lang.T("删除待办", "Delete task");
         deleteBtn.Visible = false;
-        tips.SetToolTip(deleteBtn, "删除此待办");
+        tips.SetToolTip(deleteBtn, Lang.T("删除此待办", "Delete task"));
 
         PaperButton remindBtn = new PaperButton("remind");
-        remindBtn.AccessibleName = "设置定时提醒";
+        remindBtn.AccessibleName = Lang.T("设置定时提醒", "Set reminder");
         remindBtn.Visible = false;
 
         Label remindBadge = new Label();
@@ -2407,13 +2528,13 @@ public class Paper : Form
         remindBadge.AutoEllipsis = true;
         remindBadge.Cursor = Cursors.Hand;
         remindBadge.TextAlign = ContentAlignment.MiddleLeft;
-        tips.SetToolTip(remindBadge, "点击修改或清除提醒");
+        tips.SetToolTip(remindBadge, Lang.T("点击修改或清除提醒", "Click to edit or clear reminder"));
 
         Panel dragGrip = new Panel();
-        dragGrip.AccessibleName = "拖动排序";
+        dragGrip.AccessibleName = Lang.T("拖动排序", "Drag to reorder");
         dragGrip.Cursor = Cursors.SizeNS;
         dragGrip.Visible = false;
-        tips.SetToolTip(dragGrip, "上下拖动调整顺序（编辑时也可按 Alt+↑ / ↓）");
+        tips.SetToolTip(dragGrip, Lang.T("上下拖动调整顺序（编辑时也可按 Alt+↑ / ↓）", "Drag vertically to reorder (or Alt+Up/Down while editing)"));
         dragGrip.Paint += delegate(object sender, PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;

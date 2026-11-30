@@ -30,17 +30,17 @@ public static class ReminderSchedule
         string norm = NormalizeRepeat(repeat);
         if (norm == RepeatDaily)
         {
-            return "每天";
+            return Lang.T("每天", "Daily");
         }
         if (norm == RepeatWeekdays)
         {
-            return "工作日";
+            return Lang.T("工作日", "Weekdays");
         }
         if (norm == RepeatWeekly)
         {
-            return "每周";
+            return Lang.T("每周", "Weekly");
         }
-        return "单次";
+        return Lang.T("单次", "Once");
     }
 
     public static string FormatIso(DateTime localDt)
@@ -193,35 +193,52 @@ public static class ReminderSchedule
 
         if (repeat == RepeatDaily)
         {
-            return "● 每天 " + timeStr;
+            return Lang.T("● 每天 ", "● Daily ") + timeStr;
         }
         if (repeat == RepeatWeekdays)
         {
-            return "● 工作日 " + timeStr;
+            return Lang.T("● 工作日 ", "● Weekdays ") + timeStr;
         }
         if (repeat == RepeatWeekly)
         {
-            return "● 每周" + ChineseWeekday(scheduled.DayOfWeek) + " " + timeStr;
+            return Lang.IsEnglish
+                ? ("● Weekly " + EnglishWeekday(scheduled.DayOfWeek) + " " + timeStr)
+                : ("● 每周" + ChineseWeekday(scheduled.DayOfWeek) + " " + timeStr);
         }
 
         if (!task.done && scheduled <= now)
         {
             if (scheduled.Date == now.Date)
             {
-                return "● 已过期 " + timeStr;
+                return Lang.T("● 已过期 ", "● Overdue ") + timeStr;
             }
-            return "● 已过期 " + scheduled.ToString("MM/dd HH:mm", CultureInfo.InvariantCulture);
+            return Lang.T("● 已过期 ", "● Overdue ") + scheduled.ToString("MM/dd HH:mm", CultureInfo.InvariantCulture);
         }
 
         if (scheduled.Date == now.Date)
         {
-            return "● 今天 " + timeStr;
+            return Lang.T("● 今天 ", "● Today ") + timeStr;
         }
         if (scheduled.Date == now.Date.AddDays(1))
         {
-            return "● 明天 " + timeStr;
+            return Lang.T("● 明天 ", "● Tomorrow ") + timeStr;
         }
         return "● " + scheduled.ToString("MM/dd HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static string EnglishWeekday(DayOfWeek day)
+    {
+        switch (day)
+        {
+            case DayOfWeek.Monday: return "Mon";
+            case DayOfWeek.Tuesday: return "Tue";
+            case DayOfWeek.Wednesday: return "Wed";
+            case DayOfWeek.Thursday: return "Thu";
+            case DayOfWeek.Friday: return "Fri";
+            case DayOfWeek.Saturday: return "Sat";
+            case DayOfWeek.Sunday: return "Sun";
+            default: return "";
+        }
     }
 
     private static string ChineseWeekday(DayOfWeek day)

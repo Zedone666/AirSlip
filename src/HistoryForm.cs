@@ -59,7 +59,7 @@ public class HistoryForm : Form
         this.filteredSnapshots = new List<ArchiveSnapshotInfo>();
 
         AutoScaleMode = AutoScaleMode.None;
-        Text = "历史便签";
+        Text = Lang.T("历史便签", "History & Snapshots");
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(245, 246, 248);
         if (app != null && app.AppIcon != null)
@@ -75,16 +75,16 @@ public class HistoryForm : Form
         topBar.BackColor = Color.White;
 
         searchLabel = new Label();
-        searchLabel.Text = "搜索：";
+        searchLabel.Text = Lang.T("搜索：", "Search:");
         searchLabel.TextAlign = ContentAlignment.MiddleLeft;
         searchLabel.ForeColor = Color.FromArgb(55, 58, 64);
 
         searchBox = new TextBox();
         searchBox.BorderStyle = BorderStyle.FixedSingle;
-        searchBox.AccessibleName = "搜索历史便签";
+        searchBox.AccessibleName = Lang.T("搜索历史便签", "Search note history");
         searchBox.TextChanged += delegate { ApplyFiltersAndRender(); };
 
-        clearSearchButton = CreateActionButton("清空", false);
+        clearSearchButton = CreateActionButton(Lang.T("清空", "Clear"), false);
         clearSearchButton.Click += delegate
         {
             if (searchBox.TextLength > 0)
@@ -104,20 +104,20 @@ public class HistoryForm : Form
         bottomBar.Dock = DockStyle.Bottom;
         bottomBar.BackColor = Color.White;
 
-        archiveNowButton = CreateActionButton("立即归档", false);
+        archiveNowButton = CreateActionButton(Lang.T("立即归档", "Archive Now"), false);
         archiveNowButton.Click += delegate
         {
             app.ArchiveNow();
             RefreshData();
         };
 
-        openFolderButton = CreateActionButton("打开归档目录", false);
+        openFolderButton = CreateActionButton(Lang.T("打开归档目录", "Open Folder"), false);
         openFolderButton.Click += delegate { app.OpenArchiveDirectory(); };
 
-        refreshButton = CreateActionButton("刷新", false);
+        refreshButton = CreateActionButton(Lang.T("刷新", "Refresh"), false);
         refreshButton.Click += delegate { RefreshData(); };
 
-        closeButton = CreateActionButton("关闭", false);
+        closeButton = CreateActionButton(Lang.T("关闭", "Close"), false);
         closeButton.Click += delegate { Hide(); };
 
         bottomBar.Controls.AddRange(new Control[] { archiveNowButton, openFolderButton, refreshButton, closeButton });
@@ -134,7 +134,7 @@ public class HistoryForm : Form
             UpdateStatusText();
         };
 
-        closedTab = new TabPage("已关闭便签");
+        closedTab = new TabPage(Lang.T("已关闭便签", "Closed Notes"));
         closedTab.BackColor = Color.FromArgb(245, 246, 248);
         closedListPanel = new FlowLayoutPanel();
         closedListPanel.Dock = DockStyle.Fill;
@@ -145,7 +145,7 @@ public class HistoryForm : Form
         closedListPanel.SizeChanged += delegate { UpdateCardsWidth(closedListPanel); };
         closedTab.Controls.Add(closedListPanel);
 
-        snapshotsTab = new TabPage("历史快照");
+        snapshotsTab = new TabPage(Lang.T("历史快照", "Snapshots"));
         snapshotsTab.BackColor = Color.FromArgb(245, 246, 248);
 
         snapshotSplit = new SplitContainer();
@@ -257,11 +257,12 @@ public class HistoryForm : Form
 
         float bodyPt = 9.5f;
         float smallPt = 8.5f;
+        string fontFam = Lang.UiFontName;
         try
         {
-            uiFont = new Font("Microsoft YaHei UI", bodyPt, FontStyle.Regular);
-            boldFont = new Font("Microsoft YaHei UI", bodyPt, FontStyle.Bold);
-            smallFont = new Font("Microsoft YaHei UI", smallPt, FontStyle.Regular);
+            uiFont = new Font(fontFam, bodyPt, FontStyle.Regular);
+            boldFont = new Font(fontFam, bodyPt, FontStyle.Bold);
+            smallFont = new Font(fontFam, smallPt, FontStyle.Regular);
         }
         catch
         {
@@ -372,19 +373,19 @@ public class HistoryForm : Form
         bottomBar.Height = S(46);
 
         int topCenterY = (topBar.Height - S(26)) / 2;
-        searchLabel.Bounds = new Rectangle(pad, topCenterY, S(46), S(26));
-        int searchW = Math.Max(S(150), Math.Min(S(260), topBar.ClientSize.Width / 3));
+        searchLabel.Bounds = new Rectangle(pad, topCenterY, Lang.IsEnglish ? S(54) : S(46), S(26));
+        int searchW = Math.Max(S(150), Math.Min(S(240), topBar.ClientSize.Width / 3));
         searchBox.Bounds = new Rectangle(searchLabel.Right, topCenterY + S(2), searchW, S(23));
-        clearSearchButton.Bounds = new Rectangle(searchBox.Right + S(6), topCenterY, S(54), S(26));
+        clearSearchButton.Bounds = new Rectangle(searchBox.Right + S(6), topCenterY, Lang.IsEnglish ? S(58) : S(54), S(26));
 
         int statusLeft = clearSearchButton.Right + S(10);
         int statusW = Math.Max(S(60), topBar.ClientSize.Width - statusLeft - pad);
         statusLabel.Bounds = new Rectangle(statusLeft, topCenterY, statusW, S(26));
 
         int btnY = (bottomBar.Height - S(28)) / 2;
-        archiveNowButton.Bounds = new Rectangle(pad, btnY, S(86), S(28));
-        openFolderButton.Bounds = new Rectangle(archiveNowButton.Right + S(8), btnY, S(108), S(28));
-        refreshButton.Bounds = new Rectangle(openFolderButton.Right + S(8), btnY, S(68), S(28));
+        archiveNowButton.Bounds = new Rectangle(pad, btnY, Lang.IsEnglish ? S(102) : S(86), S(28));
+        openFolderButton.Bounds = new Rectangle(archiveNowButton.Right + S(8), btnY, Lang.IsEnglish ? S(104) : S(108), S(28));
+        refreshButton.Bounds = new Rectangle(openFolderButton.Right + S(8), btnY, Lang.IsEnglish ? S(76) : S(68), S(28));
         closeButton.Bounds = new Rectangle(bottomBar.ClientSize.Width - pad - S(74), btnY, S(74), S(28));
     }
 
@@ -458,7 +459,7 @@ public class HistoryForm : Form
         if (tabs.SelectedIndex == 0)
         {
             statusLabel.Text = string.Format(
-                "已关闭 {0} 张（显示 {1} 张） · 历史快照 {2} 份",
+                Lang.T("已关闭 {0} 张（显示 {1} 张） · 历史快照 {2} 份", "Closed: {0} (shown: {1}) · Snapshots: {2}"),
                 cachedClosedNotes.Count,
                 VisibleClosedCardCount,
                 cachedSnapshots.Count);
@@ -466,7 +467,7 @@ public class HistoryForm : Form
         else
         {
             statusLabel.Text = string.Format(
-                "历史快照 {0} 份（匹配 {1} 份） · 已关闭 {2} 张",
+                Lang.T("历史快照 {0} 份（匹配 {1} 份） · 已关闭 {2} 张", "Snapshots: {0} (matched: {1}) · Closed: {2}"),
                 cachedSnapshots.Count,
                 filteredSnapshots.Count,
                 cachedClosedNotes.Count);
@@ -550,8 +551,8 @@ public class HistoryForm : Form
             if (matched == 0)
             {
                 string msg = string.IsNullOrEmpty(query)
-                    ? "暂无已关闭的便签。\n关闭便签纸右上角「×」后，会保存在这里，随时可单张放回桌面。"
-                    : "没有找到匹配的已关闭便签。";
+                    ? Lang.T("暂无已关闭的便签。\n关闭便签纸右上角「×」后，会保存在这里，随时可单张放回桌面。", "No closed notes yet.\nNotes closed with \"×\" are saved here and can be restored anytime.")
+                    : Lang.T("没有找到匹配的已关闭便签。", "No matching closed notes found.");
                 closedListPanel.Controls.Add(BuildEmptyHint(msg, cardWidth));
             }
         }
@@ -642,8 +643,8 @@ public class HistoryForm : Form
             if (snapshotList.SelectedIndex < 0 || snapshotList.SelectedIndex >= filteredSnapshots.Count)
             {
                 string emptyMsg = cachedSnapshots.Count == 0
-                    ? "暂无历史归档快照。\n停止编辑 3 秒后或点击左下角「立即归档」，会在此生成时间点快照。"
-                    : "没有匹配搜索关键词的历史快照。";
+                    ? Lang.T("暂无历史归档快照。\n停止编辑 3 秒后或点击左下角「立即归档」，会在此生成时间点快照。", "No archive snapshots yet.\nSnapshots are saved automatically 3 seconds after edits, or click \"Archive Now\".")
+                    : Lang.T("没有匹配搜索关键词的历史快照。", "No snapshots match your search.");
                 snapshotCardsPanel.Controls.Add(BuildEmptyHint(emptyMsg, cardWidth));
                 return;
             }
@@ -654,7 +655,7 @@ public class HistoryForm : Form
             {
                 string err;
                 snapshotErrors.TryGetValue(selected.FilePath, out err);
-                snapshotCardsPanel.Controls.Add(BuildEmptyHint("该快照文件无法解析：\n" + (err ?? "未知格式错误"), cardWidth));
+                snapshotCardsPanel.Controls.Add(BuildEmptyHint(Lang.T("该快照文件无法解析：\n", "Failed to read snapshot file:\n") + (err ?? Lang.T("未知格式错误", "Unknown format error")), cardWidth));
                 return;
             }
 
@@ -674,7 +675,7 @@ public class HistoryForm : Form
 
             if (shown == 0)
             {
-                snapshotCardsPanel.Controls.Add(BuildEmptyHint("该快照中无匹配当前关键词的便签。", cardWidth));
+                snapshotCardsPanel.Controls.Add(BuildEmptyHint(Lang.T("该快照中无匹配当前关键词的便签。", "No notes in this snapshot match the search keyword."), cardWidth));
             }
         }
         finally
@@ -709,7 +710,7 @@ public class HistoryForm : Form
         List<Note> cached;
         if (snapshotCache.TryGetValue(info.FilePath, out cached) && cached != null)
         {
-            countHint = " (" + cached.Count + "张)";
+            countHint = string.Format(Lang.T(" ({0}张)", " ({0})"), cached.Count);
         }
 
         Rectangle topRect = new Rectangle(e.Bounds.Left + S(10), e.Bounds.Top + S(4), e.Bounds.Width - S(16), e.Bounds.Height / 2);
@@ -720,21 +721,23 @@ public class HistoryForm : Form
             : info.DisplayLabel;
         TextRenderer.DrawText(e.Graphics, datePart + countHint, smallFont, topRect, titleFg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-        string subText = "快照";
+        string subText = Lang.T("快照", "Snapshot");
         if (info.Timestamp != DateTime.MinValue)
         {
             DateTime today = DateTime.Today;
             if (info.Timestamp.Date == today)
             {
-                subText = "今天 · " + info.Timestamp.ToString("HH:mm", CultureInfo.InvariantCulture);
+                subText = Lang.T("今天 · ", "Today · ") + info.Timestamp.ToString("HH:mm", CultureInfo.InvariantCulture);
             }
             else if (info.Timestamp.Date == today.AddDays(-1))
             {
-                subText = "昨天 · " + info.Timestamp.ToString("HH:mm", CultureInfo.InvariantCulture);
+                subText = Lang.T("昨天 · ", "Yesterday · ") + info.Timestamp.ToString("HH:mm", CultureInfo.InvariantCulture);
             }
             else
             {
-                subText = info.Timestamp.ToString("MM月dd日 HH:mm", CultureInfo.InvariantCulture);
+                subText = Lang.IsEnglish
+                    ? info.Timestamp.ToString("MMM dd HH:mm", CultureInfo.InvariantCulture)
+                    : info.Timestamp.ToString("MM月dd日 HH:mm", CultureInfo.InvariantCulture);
             }
         }
         TextRenderer.DrawText(e.Graphics, subText, smallFont, botRect, subFg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -874,11 +877,11 @@ public class HistoryForm : Form
         {
             if (note.closed)
             {
-                badge += " · [已关闭]";
+                badge += Lang.T(" · [已关闭]", " · [Closed]");
             }
             if (app.HasNoteWithId(note.id))
             {
-                badge += " · [当前存在同 ID]";
+                badge += Lang.T(" · [当前存在同 ID]", " · [Active ID]");
             }
         }
         else if (!string.IsNullOrWhiteSpace(note.createdAt))
@@ -886,7 +889,7 @@ public class HistoryForm : Form
             DateTime createdUtc;
             if (DateTime.TryParse(note.createdAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out createdUtc))
             {
-                badge += " · 创建于 " + createdUtc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+                badge += Lang.T(" · 创建于 ", " · Created ") + createdUtc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
             }
         }
 
@@ -896,7 +899,7 @@ public class HistoryForm : Form
         header.Font = boldFont;
         header.ForeColor = Color.FromArgb(62, 56, 49);
         header.Text = string.Format(
-            "{0}{1} · {2} 项待办（已完成 {3}）{4}",
+            Lang.T("{0}{1} · {2} 项待办（已完成 {3}）{4}", "{0}{1} · {2} tasks ({3} done){4}"),
             titlePrefix,
             DesktopNotes.GetColorDisplayName(note.color),
             total,
@@ -911,7 +914,7 @@ public class HistoryForm : Form
             emptyTask.Tag = "task";
             emptyTask.Font = uiFont;
             emptyTask.ForeColor = Color.FromArgb(118, 112, 105);
-            emptyTask.Text = "(空白便签)";
+            emptyTask.Text = Lang.T("(空白便签)", "(Empty note)");
             card.Controls.Add(emptyTask);
         }
         else
@@ -937,7 +940,7 @@ public class HistoryForm : Form
                 moreLbl.Tag = "task";
                 moreLbl.Font = smallFont;
                 moreLbl.ForeColor = Color.FromArgb(100, 96, 90);
-                moreLbl.Text = string.Format("…… 其余 {0} 项待办请恢复后查看", total - limit);
+                moreLbl.Text = string.Format(Lang.T("…… 其余 {0} 项待办请恢复后查看", "... {0} more items (restore to view all)"), total - limit);
                 card.Controls.Add(moreLbl);
             }
         }
@@ -952,7 +955,7 @@ public class HistoryForm : Form
 
         if (!fromSnapshot)
         {
-            RoundedButton reopenBtn = (RoundedButton)CreateActionButton("放回桌面", true);
+            RoundedButton reopenBtn = (RoundedButton)CreateActionButton(Lang.T("放回桌面", "Put Back"), true);
             reopenBtn.ClearColor = paperColor;
             reopenBtn.Bounds = new Rectangle(x, S(2), btnW, btnH);
             reopenBtn.Click += delegate
@@ -963,14 +966,15 @@ public class HistoryForm : Form
             footer.Controls.Add(reopenBtn);
             x += btnW + S(8);
 
-            RoundedButton copyBtn = (RoundedButton)CreateActionButton("复制文本", false);
+            RoundedButton copyBtn = (RoundedButton)CreateActionButton(Lang.T("复制文本", "Copy Text"), false);
             copyBtn.ClearColor = paperColor;
-            copyBtn.Bounds = new Rectangle(x, S(2), S(82), btnH);
+            int copyW = Lang.IsEnglish ? S(88) : S(82);
+            copyBtn.Bounds = new Rectangle(x, S(2), copyW, btnH);
             AttachCopyAction(copyBtn, note);
             footer.Controls.Add(copyBtn);
-            x += S(82) + S(8);
+            x += copyW + S(8);
 
-            RoundedButton deleteBtn = (RoundedButton)CreateActionButton("彻底删除", false);
+            RoundedButton deleteBtn = (RoundedButton)CreateActionButton(Lang.T("彻底删除", "Delete"), false);
             deleteBtn.ClearColor = paperColor;
             deleteBtn.TextColor = Color.FromArgb(170, 48, 44);
             deleteBtn.BorderColor = Color.FromArgb(224, 178, 174);
@@ -980,8 +984,8 @@ public class HistoryForm : Form
             {
                 if (MessageBox.Show(
                         this,
-                        "确定彻底删除这张已关闭的便签？\n删除前会自动归档当前全部便签。",
-                        "彻底删除便签",
+                        Lang.T("确定彻底删除这张已关闭的便签？\n删除前会自动归档当前全部便签。", "Permanently delete this closed note?\nAll active notes will be archived before deletion."),
+                        Lang.T("彻底删除便签", "Delete Note Permanently"),
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning,
                         MessageBoxDefaultButton.Button2) != DialogResult.Yes)
@@ -995,16 +999,17 @@ public class HistoryForm : Form
         }
         else
         {
-            RoundedButton restoreBtn = (RoundedButton)CreateActionButton("恢复到桌面", true);
+            RoundedButton restoreBtn = (RoundedButton)CreateActionButton(Lang.T("恢复到桌面", "Restore"), true);
             restoreBtn.ClearColor = paperColor;
             restoreBtn.Bounds = new Rectangle(x, S(2), S(98), btnH);
             restoreBtn.Click += delegate { HandleSnapshotRestore(note); };
             footer.Controls.Add(restoreBtn);
             x += S(98) + S(8);
 
-            RoundedButton copyBtn = (RoundedButton)CreateActionButton("复制文本", false);
+            RoundedButton copyBtn = (RoundedButton)CreateActionButton(Lang.T("复制文本", "Copy Text"), false);
             copyBtn.ClearColor = paperColor;
-            copyBtn.Bounds = new Rectangle(x, S(2), S(82), btnH);
+            int copyW = Lang.IsEnglish ? S(88) : S(82);
+            copyBtn.Bounds = new Rectangle(x, S(2), copyW, btnH);
             AttachCopyAction(copyBtn, note);
             footer.Controls.Add(copyBtn);
         }
@@ -1021,7 +1026,7 @@ public class HistoryForm : Form
             try
             {
                 Clipboard.SetText(NotesStore.FormatPlainText(note));
-                button.Text = "已复制";
+                button.Text = Lang.T("已复制", "Copied");
                 Timer resetTimer = new Timer();
                 resetTimer.Interval = 1400;
                 resetTimer.Tick += delegate
@@ -1030,14 +1035,19 @@ public class HistoryForm : Form
                     resetTimer.Dispose();
                     if (!button.IsDisposed)
                     {
-                        button.Text = "复制文本";
+                        button.Text = Lang.T("复制文本", "Copy Text");
                     }
                 };
                 resetTimer.Start();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "无法写入剪贴板：" + ex.Message, "复制失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(
+                    this,
+                    Lang.T("无法写入剪贴板：", "Could not copy to clipboard: ") + ex.Message,
+                    Lang.T("复制失败", "Copy Failed"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
             }
         };
     }
@@ -1073,14 +1083,14 @@ public class HistoryForm : Form
         {
             scale = DpiHelper.GetScaleForControl(ownerCtrl);
         }
-        int w = DpiHelper.Scale(430, scale);
+        int w = DpiHelper.Scale(Lang.IsEnglish ? 468 : 430, scale);
         int h = DpiHelper.Scale(175, scale);
         int pad = DpiHelper.Scale(18, scale);
 
         RestoreConflictAction result = RestoreConflictAction.Cancel;
         using (Form dlg = new Form())
         {
-            dlg.Text = "发现相同 ID 便签";
+            dlg.Text = Lang.T("发现相同 ID 便签", "Duplicate Note ID Found");
             dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
             dlg.MinimizeBox = false;
             dlg.MaximizeBox = false;
@@ -1090,12 +1100,14 @@ public class HistoryForm : Form
             dlg.ClientSize = new Size(w, h);
             dlg.BackColor = Color.White;
 
-            using (Font msgFont = new Font("Microsoft YaHei UI", 9.5f))
+            using (Font msgFont = new Font(Lang.UiFontName, 9.5f))
             {
                 Label msg = new Label();
                 msg.Font = msgFont;
                 msg.ForeColor = Color.FromArgb(40, 44, 52);
-                msg.Text = "当前便签列表中已存在同一张便签（同 ID）。\n请选择恢复方式：\n• 作为新便签恢复：保留当前便签，额外生成一份副本；\n• 覆盖当前便签：覆盖前会自动归档一份当前快照。";
+                msg.Text = Lang.T(
+                    "当前便签列表中已存在同一张便签（同 ID）。\n请选择恢复方式：\n• 作为新便签恢复：保留当前便签，额外生成一份副本；\n• 覆盖当前便签：覆盖前会自动归档一份当前快照。",
+                    "A note with the same ID already exists.\nChoose how to restore it:\n• Restore as New Copy: Keep your current note and add a copy.\n• Overwrite Current: Archive current notes, then replace it.");
                 msg.Bounds = new Rectangle(pad, pad, w - pad * 2, DpiHelper.Scale(92, scale));
 
                 int btnH = DpiHelper.Scale(30, scale);
@@ -1103,7 +1115,7 @@ public class HistoryForm : Form
 
                 RoundedButton asNewBtn = new RoundedButton();
                 asNewBtn.Font = msgFont;
-                asNewBtn.Text = "作为新便签恢复";
+                asNewBtn.Text = Lang.T("作为新便签恢复", "Restore as New Copy");
                 asNewBtn.CornerRadius96 = 6f;
                 asNewBtn.DpiScale = scale;
                 asNewBtn.FillColor = Color.FromArgb(52, 92, 168);
@@ -1111,7 +1123,7 @@ public class HistoryForm : Form
                 asNewBtn.PressedColor = Color.FromArgb(34, 62, 122);
                 asNewBtn.TextColor = Color.White;
                 asNewBtn.DrawBorder = false;
-                asNewBtn.Bounds = new Rectangle(pad, btnY, DpiHelper.Scale(128, scale), btnH);
+                asNewBtn.Bounds = new Rectangle(pad, btnY, DpiHelper.Scale(Lang.IsEnglish ? 142 : 128, scale), btnH);
                 asNewBtn.Click += delegate
                 {
                     result = RestoreConflictAction.RestoreAsNew;
@@ -1121,7 +1133,7 @@ public class HistoryForm : Form
 
                 RoundedButton overwriteBtn = new RoundedButton();
                 overwriteBtn.Font = msgFont;
-                overwriteBtn.Text = "覆盖当前便签";
+                overwriteBtn.Text = Lang.T("覆盖当前便签", "Overwrite Current");
                 overwriteBtn.CornerRadius96 = 6f;
                 overwriteBtn.DpiScale = scale;
                 overwriteBtn.FillColor = Color.White;
@@ -1129,7 +1141,7 @@ public class HistoryForm : Form
                 overwriteBtn.PressedColor = Color.FromArgb(248, 228, 228);
                 overwriteBtn.TextColor = Color.FromArgb(165, 58, 42);
                 overwriteBtn.BorderColor = Color.FromArgb(224, 178, 174);
-                overwriteBtn.Bounds = new Rectangle(asNewBtn.Right + DpiHelper.Scale(8, scale), btnY, DpiHelper.Scale(116, scale), btnH);
+                overwriteBtn.Bounds = new Rectangle(asNewBtn.Right + DpiHelper.Scale(8, scale), btnY, DpiHelper.Scale(Lang.IsEnglish ? 130 : 116, scale), btnH);
                 overwriteBtn.Click += delegate
                 {
                     result = RestoreConflictAction.OverwriteExisting;
@@ -1139,7 +1151,7 @@ public class HistoryForm : Form
 
                 RoundedButton cancelBtn = new RoundedButton();
                 cancelBtn.Font = msgFont;
-                cancelBtn.Text = "取消";
+                cancelBtn.Text = Lang.T("取消", "Cancel");
                 cancelBtn.CornerRadius96 = 6f;
                 cancelBtn.DpiScale = scale;
                 cancelBtn.FillColor = Color.White;

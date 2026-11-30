@@ -164,18 +164,19 @@ public class ReminderToastForm : Form
         BackColor = cardBackColor;
         DoubleBuffered = true;
 
-        int cardW = S(328);
+        int cardW = Lang.IsEnglish ? S(348) : S(328);
         int padL = S(16);
         int padR = S(14);
         int padT = S(12);
         int padB = S(12);
         int contentW = cardW - padL - padR;
 
-        titleFont = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
-        subFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
-        bodyFont = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular);
-        btnFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
-        closeFont = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
+        string uiFont = Lang.UiFontName;
+        titleFont = new Font(uiFont, 10f, FontStyle.Bold);
+        subFont = new Font(uiFont, 8.5f, FontStyle.Regular);
+        bodyFont = new Font(uiFont, 9.5f, FontStyle.Regular);
+        btnFont = new Font(uiFont, 8.5f, FontStyle.Regular);
+        closeFont = new Font(uiFont, 10.5f, FontStyle.Bold);
 
         float btnRadius = DpiHelper.ScaleF(6f, dpiScale);
 
@@ -197,7 +198,7 @@ public class ReminderToastForm : Form
         int titleX = padL + dotPx + S(7);
 
         Label titleLbl = new Label();
-        titleLbl.Text = title ?? "提醒";
+        titleLbl.Text = title ?? Lang.T("提醒", "Reminder");
         titleLbl.Font = titleFont;
         titleLbl.ForeColor = titleColor;
         titleLbl.BackColor = cardBackColor;
@@ -218,7 +219,7 @@ public class ReminderToastForm : Form
         }
 
         int bodyY = padT + S(24);
-        string safeBody = string.IsNullOrWhiteSpace(body) ? "时间到了" : body.Trim();
+        string safeBody = string.IsNullOrWhiteSpace(body) ? Lang.T("时间到了", "Time's up") : body.Trim();
         Size measured = TextRenderer.MeasureText(
             safeBody,
             bodyFont,

@@ -117,7 +117,12 @@ public class OverlayToggle : Form
         TopMost = true;
         Owner = owner;
         Cursor = Cursors.Hand;
-        AccessibleName = "退出透明穿透，恢复编辑";
+        RefreshLocale();
+    }
+
+    public void RefreshLocale()
+    {
+        AccessibleName = Lang.T("退出透明穿透，恢复编辑", "Exit transparent click-through mode");
     }
 
     protected override bool ShowWithoutActivation
@@ -680,6 +685,7 @@ public class NoteOverlay : ClickThroughWindow
 
         toggle.Bounds = toggleBounds;
         toggle.SetScale(dpiScale);
+        toggle.RefreshLocale();
         toggle.SetDarkTheme(forceDarkGlass);
         bool cursorOnToggle = IsCursorOverToggle();
         toggle.SetFadeState(currentTextAlpha, cursorOnToggle);
@@ -993,8 +999,8 @@ public class NoteOverlay : ClickThroughWindow
         using (Graphics g = Graphics.FromImage(bmp))
         using (Font baseFont = CreateSafeFont(fontName, textPx, FontStyle.Regular))
         using (Font strikeFont = new Font(baseFont, FontStyle.Strikeout))
-        using (Font timerFont = CreateSafeFont("Microsoft YaHei UI", timerPx, FontStyle.Bold))
-        using (Font badgeFont = CreateSafeFont("Microsoft YaHei UI", badgePx, FontStyle.Regular))
+        using (Font timerFont = CreateSafeFont(Lang.UiFontName, timerPx, FontStyle.Bold))
+        using (Font badgeFont = CreateSafeFont(Lang.UiFontName, badgePx, FontStyle.Regular))
         using (Font iconFont = CreateSafeFont("Segoe UI", glyphPx, FontStyle.Bold))
         using (SolidBrush haloBrush = new SolidBrush(haloColor))
         using (SolidBrush activeBrush = new SolidBrush(activeColor))
@@ -1176,13 +1182,14 @@ public class NoteOverlay : ClickThroughWindow
                     centerFormat.Alignment = StringAlignment.Center;
                     centerFormat.LineAlignment = StringAlignment.Center;
                     RectangleF areaF = new RectangleF(viewport.Left, viewport.Top, viewport.Width, viewport.Height);
+                    string emptyHint = Lang.T("空白便签（穿透中）", "Empty note (click-through)");
                     for (int k = 0; k < offsets.Length; k++)
                     {
                         RectangleF shifted = areaF;
                         shifted.Offset(offsets[k].X, offsets[k].Y);
-                        g.DrawString("空白便签（穿透中）", baseFont, haloBrush, shifted, centerFormat);
+                        g.DrawString(emptyHint, baseFont, haloBrush, shifted, centerFormat);
                     }
-                    g.DrawString("空白便签（穿透中）", baseFont, hintBrush, areaF, centerFormat);
+                    g.DrawString(emptyHint, baseFont, hintBrush, areaF, centerFormat);
                 }
             }
             else if (hasMoreBelow)
@@ -1215,7 +1222,7 @@ public class NoteOverlay : ClickThroughWindow
         }
         catch
         {
-            return new Font("Microsoft YaHei UI", pixelSize, style, GraphicsUnit.Pixel);
+            return new Font(Lang.UiFontName, pixelSize, style, GraphicsUnit.Pixel);
         }
     }
 

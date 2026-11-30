@@ -37,7 +37,7 @@ public static class StartupManager
             {
                 if (key == null)
                 {
-                    error = "无法打开当前用户的开机启动注册表项。";
+                    error = Lang.T("无法打开当前用户的开机启动注册表项。", "Could not open the current user's startup registry key.");
                     return false;
                 }
                 if (enabled)

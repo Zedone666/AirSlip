@@ -297,13 +297,13 @@ public class NoteTimerController
     {
         if (mode == ModePomodoro)
         {
-            return "番茄";
+            return Lang.T("番茄", "Pomo");
         }
         if (mode == ModeStopwatch)
         {
-            return "正计时";
+            return Lang.T("正计时", "Watch");
         }
-        return "倒计时";
+        return Lang.T("倒计时", "Timer");
     }
 
     public string FormatBarText(bool compact)
@@ -311,7 +311,7 @@ public class NoteTimerController
         string clock = FormatClock();
         if (mode == ModePomodoro && !compact)
         {
-            return (isPomodoroBreak ? "休息 " : "专注 ") + clock;
+            return (isPomodoroBreak ? Lang.T("休息 ", "Break ") : Lang.T("专注 ", "Focus ")) + clock;
         }
         return clock;
     }
@@ -321,12 +321,12 @@ public class NoteTimerController
         string clock = FormatClock();
         if (mode == ModePomodoro)
         {
-            return (isPomodoroBreak ? "休息 " : "专注 ") + clock;
+            return (isPomodoroBreak ? Lang.T("休息 ", "Break ") : Lang.T("专注 ", "Focus ")) + clock;
         }
         if (mode == ModeStopwatch)
         {
-            return "正计时 " + clock;
+            return Lang.T("正计时 ", "Stopwatch ") + clock;
         }
-        return "倒计时 " + clock;
+        return Lang.T("倒计时 ", "Timer ") + clock;
     }
 }

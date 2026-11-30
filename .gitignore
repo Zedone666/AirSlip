@@ -1,6 +1,7 @@
 # 编译与打包产物
 StickyNotes.exe
 StickyNotes-Windows.zip
+releases/
 
 # 临时文件与日志
 *.tmp

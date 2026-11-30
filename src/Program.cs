@@ -21,12 +21,12 @@ public static class Program
         Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
         {
             string logPath = AppLogger.LogException("UI ThreadException", e.Exception, null);
-            string msg = "程序发生意外错误：" + (e.Exception != null ? e.Exception.Message : "未知错误");
+            string msg = Lang.T("程序发生意外错误：", "Unexpected error: ") + (e.Exception != null ? e.Exception.Message : Lang.T("未知错误", "Unknown error"));
             if (!string.IsNullOrEmpty(logPath))
             {
-                msg += "\r\n\r\n已记录错误日志：\r\n" + logPath;
+                msg += Lang.T("\r\n\r\n已记录错误日志：\r\n", "\r\n\r\nError log saved to:\r\n") + logPath;
             }
-            MessageBox.Show(msg, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
 
         AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
@@ -60,6 +60,7 @@ public static class Program
 
                     NotesStore bootstrap = new NotesStore(defaultNotesPath, bootstrapSettingsPath);
                     AppSettings bootSettings = bootstrap.ReadSettings();
+                    Lang.SetPreference(bootSettings.language);
                     string effectiveDir = defaultDir;
                     if (!string.IsNullOrWhiteSpace(bootSettings.customDataDir))
                     {
@@ -85,12 +86,12 @@ public static class Program
                 catch (Exception ex)
                 {
                     string logPath = AppLogger.LogException("Startup fatal error", ex, null);
-                    string msg = "无法打开便签：" + ex.Message;
+                    string msg = Lang.T("无法打开便签：", "Failed to open Sticky Notes: ") + ex.Message;
                     if (!string.IsNullOrEmpty(logPath))
                     {
-                        msg += "\r\n\r\n日志路径：" + logPath;
+                        msg += Lang.T("\r\n\r\n日志路径：", "\r\n\r\nLog path: ") + logPath;
                     }
-                    MessageBox.Show(msg, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
             }
@@ -306,10 +307,11 @@ public static class Program
             VerifyV29Polish(report + ".v29.data", report);
             VerifyV210Theme(report);
             VerifyProductivityFeatures(report + ".prod.data", report);
+            VerifyBilingualEnglish(report + ".en.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -1610,6 +1612,248 @@ public static class Program
             {
                 throw new InvalidOperationException("FormatAsMarkdownChecklist mismatch: " + actualMd);
             }
+        }
+    }
+
+    private static void VerifyBilingualEnglish(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        string settingsPath = dataPath + ".settings.json";
+        try
+        {
+            if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            Lang.SetPreference(Lang.ModeEn);
+            if (!Lang.IsEnglish)
+            {
+                throw new InvalidOperationException("Lang did not switch to English.");
+            }
+            Lang.SetPreference(Lang.ModeZh);
+            if (Lang.IsEnglish)
+            {
+                throw new InvalidOperationException("Lang did not switch to Chinese.");
+            }
+
+            NotesStore store = new NotesStore(dataPath, settingsPath);
+            AppSettings enSettings = store.ReadSettings();
+            enSettings.language = Lang.ModeEn;
+            enSettings.muteReminders = true;
+            store.SaveSettings(enSettings);
+
+            Note openNote = new Note();
+            openNote.title = "Today's Tasks";
+            openNote.color = DesktopNotes.Colors[3];
+            openNote.x = 120;
+            openNote.y = 120;
+            openNote.timerVisible = true;
+            openNote.timerMode = NoteTimerController.ModePomodoro;
+            openNote.pomodoroFocusMinutes = 25;
+            openNote.pomodoroBreakMinutes = 5;
+            openNote.tasks = new List<TaskItem>
+            {
+                new TaskItem
+                {
+                    text = "Finish weekly report",
+                    done = false,
+                    remindAt = ReminderSchedule.FormatIso(DateTime.Now.AddHours(2)),
+                    remindRepeat = ReminderSchedule.RepeatDaily
+                },
+                new TaskItem
+                {
+                    text = "Review pull requests",
+                    done = false,
+                    remindAt = ReminderSchedule.FormatIso(DateTime.Now.AddHours(-1)),
+                    remindRepeat = ReminderSchedule.RepeatNone
+                },
+                new TaskItem
+                {
+                    text = "Send meeting notes",
+                    done = true
+                }
+            };
+            NotesStore.EnsureMetadata(openNote);
+
+            Note closedNote = new Note();
+            closedNote.title = "Reading List";
+            closedNote.color = DesktopNotes.Colors[1];
+            closedNote.x = 160;
+            closedNote.y = 160;
+            closedNote.closed = true;
+            closedNote.tasks = new List<TaskItem>
+            {
+                new TaskItem { text = "Clean Architecture", done = false }
+            };
+            NotesStore.EnsureMetadata(closedNote);
+
+            store.Save(new List<Note> { openNote, closedNote });
+
+            using (DesktopNotes app = new DesktopNotes(store, null, true))
+            {
+                if (!Lang.IsEnglish || app.Papers.Count != 1)
+                {
+                    throw new InvalidOperationException("English DesktopNotes did not initialize cleanly.");
+                }
+                Paper p = app.Papers[0];
+                if (p.Text != "Desktop Sticky Notes" || p.TimerController.FormatModeLabel() != "Pomo")
+                {
+                    throw new InvalidOperationException("Paper English localization mismatch.");
+                }
+
+                p.TimerController.Start();
+                p.TimerController.StepSecond();
+                p.TimerController.Pause();
+                p.RefreshTimerUi();
+                Application.DoEvents();
+
+                if (p.ClearCompletedTasks() != 1 || !p.UndoBarActive)
+                {
+                    throw new InvalidOperationException("English ClearCompletedTasks failed.");
+                }
+                Application.DoEvents();
+                using (Bitmap nb = new Bitmap(p.Width, p.Height))
+                using (Bitmap nc = new Bitmap(p.Width + 64, p.Height + 64))
+                using (Graphics ng = Graphics.FromImage(nc))
+                {
+                    p.DrawToBitmap(nb, new Rectangle(Point.Empty, p.Size));
+                    ng.Clear(Color.FromArgb(231, 234, 240));
+                    ng.DrawImageUnscaled(nb, 32, 32);
+                    nc.Save(reportPrefix + ".en-note.png", ImageFormat.Png);
+                }
+                p.UndoLastTaskDelete();
+
+                // Collapsed English strip
+                p.SetCollapsed(true);
+                Application.DoEvents();
+                if (!p.TitleDisplayText.Contains("Today's Tasks") || !p.TitleDisplayText.Contains("1/3"))
+                {
+                    throw new InvalidOperationException("English collapsed summary mismatch: " + p.TitleDisplayText);
+                }
+                using (Bitmap cb = new Bitmap(p.Width, p.Height))
+                using (Bitmap cc = new Bitmap(p.Width + 64, p.Height + 64))
+                using (Graphics cg = Graphics.FromImage(cc))
+                {
+                    p.DrawToBitmap(cb, new Rectangle(Point.Empty, p.Size));
+                    cg.Clear(Color.FromArgb(231, 234, 240));
+                    cg.DrawImageUnscaled(cb, 32, 32);
+                    cc.Save(reportPrefix + ".en-collapsed.png", ImageFormat.Png);
+                }
+                p.SetCollapsed(false);
+
+                // Verify live language switch Zh <-> En
+                app.ChangeLanguagePreference(Lang.ModeZh);
+                if (Lang.IsEnglish || p.Text != "桌面便签")
+                {
+                    throw new InvalidOperationException("Live switch to Chinese failed.");
+                }
+                app.ChangeLanguagePreference(Lang.ModeEn);
+                if (!Lang.IsEnglish || p.Text != "Desktop Sticky Notes")
+                {
+                    throw new InvalidOperationException("Live switch back to English failed.");
+                }
+
+                // English SettingsForm preview
+                using (SettingsForm sf = new SettingsForm(app, true))
+                {
+                    sf.Show();
+                    Application.DoEvents();
+                    using (Bitmap sb = sf.RenderToBitmap())
+                    {
+                        sb.Save(reportPrefix + ".en-settings.png", ImageFormat.Png);
+                    }
+                }
+
+                // English HistoryForm preview
+                app.ArchiveNow();
+                using (HistoryForm hf = new HistoryForm(app))
+                {
+                    hf.RefreshData();
+                    hf.Show();
+                    Application.DoEvents();
+                    using (Bitmap hb = new Bitmap(hf.Width, hf.Height))
+                    {
+                        hf.DrawToBitmap(hb, new Rectangle(Point.Empty, hf.Size));
+                        hb.Save(reportPrefix + ".en-history.png", ImageFormat.Png);
+                    }
+                    hf.AllowRealClose();
+                }
+
+                // English ReminderDialog preview
+                float scale = p.CurrentDpiScale;
+                using (ReminderDialog rd = new ReminderDialog(p.Data.tasks[0], scale))
+                {
+                    rd.StartPosition = FormStartPosition.Manual;
+                    rd.Location = new Point(120, 120);
+                    rd.Show();
+                    Application.DoEvents();
+                    using (Bitmap rb = new Bitmap(rd.Width, rd.Height))
+                    {
+                        rd.DrawToBitmap(rb, new Rectangle(Point.Empty, rd.Size));
+                        rb.Save(reportPrefix + ".en-reminder-dlg.png", ImageFormat.Png);
+                    }
+                }
+
+                // English Light & Dark ReminderToastForm previews
+                List<ToastActionItem> acts = new List<ToastActionItem>();
+                acts.Add(new ToastActionItem { Text = "Got it", Primary = false, Handler = null });
+                acts.Add(new ToastActionItem { Text = "Snooze 5m", Primary = false, Handler = null });
+                acts.Add(new ToastActionItem { Text = "Mark Done", Primary = true, Handler = null });
+
+                using (ReminderToastForm lt = new ReminderToastForm(
+                    "Reminder",
+                    "09:00 · Daily",
+                    "Finish weekly report and share notes",
+                    Color.FromArgb(62, 108, 176),
+                    acts,
+                    scale,
+                    false))
+                {
+                    lt.Location = new Point(120, 120);
+                    lt.Show();
+                    Application.DoEvents();
+                    using (Bitmap lb = lt.RenderToBitmap())
+                    using (Bitmap lc = new Bitmap(lb.Width + 48, lb.Height + 48))
+                    using (Graphics lg = Graphics.FromImage(lc))
+                    {
+                        lg.Clear(Color.FromArgb(238, 241, 246));
+                        lg.DrawImageUnscaled(lb, 24, 24);
+                        lc.Save(reportPrefix + ".en-toast-light.png", ImageFormat.Png);
+                    }
+                    lt.Close();
+                }
+
+                using (ReminderToastForm dt = new ReminderToastForm(
+                    "Reminder",
+                    "09:00 · Daily",
+                    "Finish weekly report and share notes",
+                    Color.FromArgb(62, 108, 176),
+                    acts,
+                    scale,
+                    true))
+                {
+                    dt.Location = new Point(120, 320);
+                    dt.Show();
+                    Application.DoEvents();
+                    using (Bitmap db = dt.RenderToBitmap())
+                    using (Bitmap dc = new Bitmap(db.Width + 48, db.Height + 48))
+                    using (Graphics dg = Graphics.FromImage(dc))
+                    {
+                        dg.Clear(Color.FromArgb(26, 29, 36));
+                        dg.DrawImageUnscaled(db, 24, 24);
+                        dc.Save(reportPrefix + ".en-toast-dark.png", ImageFormat.Png);
+                    }
+                    dt.Close();
+                }
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
         }
     }
 }

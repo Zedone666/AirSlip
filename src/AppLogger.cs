@@ -115,7 +115,7 @@ public static class AppLogger
         }
         catch
         {
-            return "2.9.0.0";
+            return "2.11.0.0";
         }
     }
 }

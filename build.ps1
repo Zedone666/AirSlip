@@ -55,6 +55,10 @@ if ($Package) {
         if (Test-Path $guidePath) {
             [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $guidePath, "使用说明.txt", [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
+        $guideEnPath = Join-Path $root "UserGuide.txt"
+        if (Test-Path $guideEnPath) {
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $guideEnPath, "UserGuide.txt", [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
     }
     finally {
         $zip.Dispose()

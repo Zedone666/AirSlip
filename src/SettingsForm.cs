@@ -14,6 +14,7 @@ public class SettingsForm : Form
     private readonly CheckBox startupCheck;
     private readonly CheckBox muteCheck;
     private readonly CheckBox hoverFadeCheck;
+    private readonly ComboBox languageBox;
     private readonly ComboBox defaultColorBox;
     private readonly ComboBox defaultFontBox;
     private readonly List<string> fontFamilies;
@@ -49,7 +50,7 @@ public class SettingsForm : Form
         fontFamilies = new List<string>();
 
         AutoScaleMode = AutoScaleMode.None;
-        Text = "桌面便签设置";
+        Text = Lang.T("桌面便签设置", "Desktop Sticky Notes Settings");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -62,9 +63,10 @@ public class SettingsForm : Form
             Icon = app.AppIcon;
         }
 
-        sectionFont = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
-        bodyFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular);
-        hintFont = new Font("Microsoft YaHei UI", 8.2f, FontStyle.Regular);
+        string uiFont = Lang.UiFontName;
+        sectionFont = new Font(uiFont, 9.5f, FontStyle.Bold);
+        bodyFont = new Font(uiFont, 9f, FontStyle.Regular);
+        hintFont = new Font(uiFont, 8.2f, FontStyle.Regular);
         Font = bodyFont;
 
         AppSettings cur = app.Settings;
@@ -74,13 +76,14 @@ public class SettingsForm : Form
         initialStartupEnabled = !testingMode && StartupManager.IsEnabled();
 
         int pad = S(18);
-        int width = S(452);
+        int width = Lang.IsEnglish ? S(504) : S(452);
         int innerW = width - pad * 2;
         int y = S(14);
 
         // Section 1: General
         Label secGeneral = new Label();
-        secGeneral.Text = "常规与默认外观";
+        secGeneral.UseMnemonic = false;
+        secGeneral.Text = Lang.T("常规与默认外观", "General & Appearance");
         secGeneral.Font = sectionFont;
         secGeneral.ForeColor = Color.FromArgb(44, 40, 36);
         secGeneral.Bounds = new Rectangle(pad, y, innerW, S(20));
@@ -88,7 +91,7 @@ public class SettingsForm : Form
         y += S(24);
 
         startupCheck = new CheckBox();
-        startupCheck.Text = "开机自动启动（随当前 Windows 用户登录启动）";
+        startupCheck.Text = Lang.T("开机自动启动（随当前 Windows 用户登录启动）", "Launch at startup (when signing into Windows)");
         startupCheck.Checked = initialStartupEnabled;
         startupCheck.ForeColor = Color.FromArgb(52, 48, 44);
         startupCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
@@ -96,7 +99,7 @@ public class SettingsForm : Form
         y += S(26);
 
         muteCheck = new CheckBox();
-        muteCheck.Text = "提醒静音（弹出提醒卡片时不播放系统提示音）";
+        muteCheck.Text = Lang.T("提醒静音（弹出提醒卡片时不播放系统提示音）", "Mute reminder sounds (silent notification cards)");
         muteCheck.Checked = cur.muteReminders;
         muteCheck.ForeColor = Color.FromArgb(52, 48, 44);
         muteCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
@@ -104,43 +107,68 @@ public class SettingsForm : Form
         y += S(26);
 
         hoverFadeCheck = new CheckBox();
-        hoverFadeCheck.Text = "透明穿透时鼠标悬停自动淡化（便于操作下方窗口）";
+        hoverFadeCheck.Text = Lang.T("透明穿透时鼠标悬停自动淡化（便于操作下方窗口）", "Auto-fade on mouse hover in transparent mode");
         hoverFadeCheck.Checked = !cur.hoverFadeDisabled;
         hoverFadeCheck.ForeColor = Color.FromArgb(52, 48, 44);
         hoverFadeCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
         Controls.Add(hoverFadeCheck);
         y += S(30);
 
+        int lblW = Lang.IsEnglish ? S(142) : S(130);
+        int ctrlX = pad + lblW + S(12);
+
+        Label langLbl = new Label();
+        langLbl.Text = Lang.T("界面语言", "Language");
+        langLbl.ForeColor = Color.FromArgb(62, 58, 52);
+        langLbl.TextAlign = ContentAlignment.MiddleLeft;
+        langLbl.Bounds = new Rectangle(pad + S(4), y, lblW, S(26));
+        Controls.Add(langLbl);
+
+        languageBox = new ComboBox();
+        languageBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        languageBox.Items.AddRange(new object[]
+        {
+            Lang.T("跟随系统（自动识别）", "Auto (Follow System)"),
+            "简体中文",
+            "English"
+        });
+        string curLang = Lang.NormalizePreference(cur.language);
+        languageBox.SelectedIndex = curLang == Lang.ModeZh ? 1 : (curLang == Lang.ModeEn ? 2 : 0);
+        languageBox.Bounds = new Rectangle(ctrlX, y, S(186), S(26));
+        Controls.Add(languageBox);
+        y += S(32);
+
         Label colorLbl = new Label();
-        colorLbl.Text = "新建便签默认颜色";
+        colorLbl.Text = Lang.T("新建便签默认颜色", "Default Note Color");
         colorLbl.ForeColor = Color.FromArgb(62, 58, 52);
         colorLbl.TextAlign = ContentAlignment.MiddleLeft;
-        colorLbl.Bounds = new Rectangle(pad + S(4), y, S(130), S(26));
+        colorLbl.Bounds = new Rectangle(pad + S(4), y, lblW, S(26));
         Controls.Add(colorLbl);
 
         defaultColorBox = new ComboBox();
         defaultColorBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        for (int i = 0; i < DesktopNotes.ColorNames.Length; i++)
+        string[] colorNames = DesktopNotes.GetLocalizedColorNames();
+        for (int i = 0; i < colorNames.Length; i++)
         {
-            defaultColorBox.Items.Add(DesktopNotes.ColorNames[i]);
+            defaultColorBox.Items.Add(colorNames[i]);
         }
         int colorIdx = Array.IndexOf(DesktopNotes.Colors, cur.defaultColor);
         defaultColorBox.SelectedIndex = colorIdx >= 0 ? colorIdx : 0;
-        defaultColorBox.Bounds = new Rectangle(pad + S(138), y, S(124), S(26));
+        defaultColorBox.Bounds = new Rectangle(ctrlX, y, S(124), S(26));
         Controls.Add(defaultColorBox);
         y += S(32);
 
         Label fontLbl = new Label();
-        fontLbl.Text = "新建便签默认字体";
+        fontLbl.Text = Lang.T("新建便签默认字体", "Default Note Font");
         fontLbl.ForeColor = Color.FromArgb(62, 58, 52);
         fontLbl.TextAlign = ContentAlignment.MiddleLeft;
-        fontLbl.Bounds = new Rectangle(pad + S(4), y, S(130), S(26));
+        fontLbl.Bounds = new Rectangle(pad + S(4), y, lblW, S(26));
         Controls.Add(fontLbl);
 
         defaultFontBox = new ComboBox();
         defaultFontBox.DropDownStyle = ComboBoxStyle.DropDownList;
         PopulateFontOptions(cur.defaultFontFamily);
-        defaultFontBox.Bounds = new Rectangle(pad + S(138), y, S(186), S(26));
+        defaultFontBox.Bounds = new Rectangle(ctrlX, y, S(186), S(26));
         Controls.Add(defaultFontBox);
         y += S(38);
 
@@ -150,7 +178,7 @@ public class SettingsForm : Form
 
         // Section 2: Hotkey
         Label secHotkey = new Label();
-        secHotkey.Text = "全局透明穿透快捷键";
+        secHotkey.Text = Lang.T("全局透明穿透快捷键", "Global Transparent Hotkey");
         secHotkey.Font = sectionFont;
         secHotkey.ForeColor = Color.FromArgb(44, 40, 36);
         secHotkey.Bounds = new Rectangle(pad, y, innerW, S(20));
@@ -158,7 +186,7 @@ public class SettingsForm : Form
         y += S(24);
 
         hotkeyEnabledCheck = new CheckBox();
-        hotkeyEnabledCheck.Text = "启用全局快捷键（一键切换全部便签透明穿透/编辑）";
+        hotkeyEnabledCheck.Text = Lang.T("启用全局快捷键（一键切换全部便签透明穿透/编辑）", "Enable global hotkey (toggle transparent mode on all notes)");
         hotkeyEnabledCheck.Checked = !cur.hotkeyDisabled;
         hotkeyEnabledCheck.ForeColor = Color.FromArgb(52, 48, 44);
         hotkeyEnabledCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
@@ -166,7 +194,7 @@ public class SettingsForm : Form
         y += S(28);
 
         Label hkPrompt = new Label();
-        hkPrompt.Text = "按键组合";
+        hkPrompt.Text = Lang.T("按键组合", "Shortcut");
         hkPrompt.ForeColor = Color.FromArgb(62, 58, 52);
         hkPrompt.TextAlign = ContentAlignment.MiddleLeft;
         hkPrompt.Bounds = new Rectangle(pad + S(4), y, S(76), S(26));
@@ -181,7 +209,7 @@ public class SettingsForm : Form
         hotkeyBox.KeyDown += OnHotkeyBoxKeyDown;
         Controls.Add(hotkeyBox);
 
-        hotkeyResetBtn = CreateFlatButton("恢复默认", pad + S(248), y, S(78), S(26));
+        hotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), pad + S(248), y, Lang.IsEnglish ? S(96) : S(78), S(26));
         hotkeyResetBtn.Click += delegate
         {
             pendingModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
@@ -195,7 +223,7 @@ public class SettingsForm : Form
         hotkeyStatusLabel = new Label();
         hotkeyStatusLabel.Font = hintFont;
         hotkeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
-        hotkeyStatusLabel.Bounds = new Rectangle(pad + S(334), y, innerW - S(334), S(26));
+        hotkeyStatusLabel.Bounds = new Rectangle(hotkeyResetBtn.Right + S(8), y, width - pad - (hotkeyResetBtn.Right + S(8)), S(26));
         Controls.Add(hotkeyStatusLabel);
 
         hotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
@@ -203,7 +231,7 @@ public class SettingsForm : Form
         y += S(30);
 
         Label hkHint = new Label();
-        hkHint.Text = "点击输入框后直接按下新的组合键（需包含 Ctrl / Alt / Shift 之一）。";
+        hkHint.Text = Lang.T("点击输入框后直接按下新的组合键（需包含 Ctrl / Alt / Shift 之一）。", "Click the box above and press a new key combination (must include Ctrl, Alt, or Shift).");
         hkHint.Font = hintFont;
         hkHint.ForeColor = Color.FromArgb(124, 118, 110);
         hkHint.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(18));
@@ -216,7 +244,8 @@ public class SettingsForm : Form
 
         // Section 3: Data Directory & Sync
         Label secStorage = new Label();
-        secStorage.Text = "数据存储与网盘同步目录";
+        secStorage.UseMnemonic = false;
+        secStorage.Text = Lang.T("数据存储与网盘同步目录", "Data Storage & Cloud Sync Folder");
         secStorage.Font = sectionFont;
         secStorage.ForeColor = Color.FromArgb(44, 40, 36);
         secStorage.Bounds = new Rectangle(pad, y, innerW, S(20));
@@ -232,11 +261,14 @@ public class SettingsForm : Form
         Controls.Add(dataDirBox);
         y += S(30);
 
-        browseDirBtn = CreateFlatButton("选择目录...", pad + S(4), y, S(94), S(26));
+        int dirBtn1W = Lang.IsEnglish ? S(114) : S(94);
+        int dirBtn2W = Lang.IsEnglish ? S(104) : S(102);
+        int dirBtn3W = S(104);
+        browseDirBtn = CreateFlatButton(Lang.T("选择目录...", "Choose Folder..."), pad + S(4), y, dirBtn1W, S(26));
         browseDirBtn.Click += delegate { BrowseCustomDataDir(); };
         Controls.Add(browseDirBtn);
 
-        resetDirBtn = CreateFlatButton("恢复默认路径", pad + S(104), y, S(102), S(26));
+        resetDirBtn = CreateFlatButton(Lang.T("恢复默认路径", "Default Path"), browseDirBtn.Right + S(6), y, dirBtn2W, S(26));
         resetDirBtn.Click += delegate
         {
             pendingCustomDir = null;
@@ -244,7 +276,7 @@ public class SettingsForm : Form
         };
         Controls.Add(resetDirBtn);
 
-        openDirBtn = CreateFlatButton("打开当前目录", pad + S(212), y, S(104), S(26));
+        openDirBtn = CreateFlatButton(Lang.T("打开当前目录", "Open Folder"), resetDirBtn.Right + S(6), y, dirBtn3W, S(26));
         openDirBtn.Click += delegate
         {
             try
@@ -255,14 +287,14 @@ public class SettingsForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "无法打开目录", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, ex.Message, Lang.T("无法打开目录", "Could not open folder"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         };
         Controls.Add(openDirBtn);
         y += S(30);
 
         Label dirHint = new Label();
-        dirHint.Text = "提示：将目录设为 OneDrive / 坚果云同步文件夹即可实现多电脑同步（修改后重启生效）。";
+        dirHint.Text = Lang.T("提示：将目录设为 OneDrive / 坚果云同步文件夹即可实现多电脑同步（修改后重启生效）。", "Tip: Point this folder to OneDrive / Dropbox to sync notes across PCs (restart to take effect).");
         dirHint.Font = hintFont;
         dirHint.ForeColor = Color.FromArgb(124, 118, 110);
         dirHint.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(34));
@@ -274,19 +306,21 @@ public class SettingsForm : Form
         y += S(12);
 
         Label versionLbl = new Label();
-        versionLbl.Text = "桌面便签 v2.10.0.0";
+        versionLbl.Text = Lang.T("桌面便签 v2.11.0.0", "Desktop Sticky Notes v2.11.0.0");
         versionLbl.Font = hintFont;
         versionLbl.ForeColor = Color.FromArgb(124, 118, 110);
         versionLbl.TextAlign = ContentAlignment.MiddleLeft;
-        versionLbl.Bounds = new Rectangle(pad + S(4), y, S(124), S(28));
+        versionLbl.Bounds = new Rectangle(pad + S(4), y, Lang.IsEnglish ? S(172) : S(124), S(28));
         Controls.Add(versionLbl);
 
-        logDirBtn = CreateFlatButton("崩溃日志", pad + S(128), y, S(78), S(28));
+        int logBtnW = Lang.IsEnglish ? S(88) : S(78);
+        logDirBtn = CreateFlatButton(Lang.T("崩溃日志", "Crash Logs"), versionLbl.Right + S(4), y, logBtnW, S(28));
         logDirBtn.Click += delegate { app.OpenLogDirectory(); };
         Controls.Add(logDirBtn);
 
+        int saveBtnW = Lang.IsEnglish ? S(98) : S(84);
         RoundedButton primarySave = new RoundedButton();
-        primarySave.Text = "保存设置";
+        primarySave.Text = Lang.T("保存设置", "Save Settings");
         primarySave.CornerRadius96 = 6f;
         primarySave.DpiScale = dpiScale;
         primarySave.FillColor = Color.FromArgb(62, 108, 176);
@@ -294,12 +328,12 @@ public class SettingsForm : Form
         primarySave.PressedColor = Color.FromArgb(40, 76, 132);
         primarySave.TextColor = Color.White;
         primarySave.DrawBorder = false;
-        primarySave.Bounds = new Rectangle(width - pad - S(84), y, S(84), S(28));
+        primarySave.Bounds = new Rectangle(width - pad - saveBtnW, y, saveBtnW, S(28));
         primarySave.Click += delegate { OnSaveClicked(); };
         saveBtn = primarySave;
         Controls.Add(saveBtn);
 
-        cancelBtn = CreateFlatButton("取消", width - pad - S(84) - S(8) - S(72), y, S(72), S(28));
+        cancelBtn = CreateFlatButton(Lang.T("取消", "Cancel"), saveBtn.Left - S(8) - S(72), y, S(72), S(28));
         cancelBtn.Click += delegate
         {
             DialogResult = DialogResult.Cancel;
@@ -343,13 +377,25 @@ public class SettingsForm : Form
 
     private void PopulateFontOptions(string currentFamily)
     {
-        string[][] candidates = new string[][]
-        {
-            new string[] { "微软雅黑 UI", "Microsoft YaHei UI" },
-            new string[] { "微软雅黑", "Microsoft YaHei" },
-            new string[] { "等线", "DengXian" },
-            new string[] { "宋体", "SimSun" }
-        };
+        string[][] candidates = Lang.IsEnglish
+            ? new string[][]
+            {
+                new string[] { "Segoe UI", "Segoe UI" },
+                new string[] { "Arial", "Arial" },
+                new string[] { "Microsoft YaHei UI", "Microsoft YaHei UI" },
+                new string[] { "Microsoft YaHei", "Microsoft YaHei" },
+                new string[] { "DengXian", "DengXian" },
+                new string[] { "SimSun", "SimSun" }
+            }
+            : new string[][]
+            {
+                new string[] { "微软雅黑 UI", "Microsoft YaHei UI" },
+                new string[] { "微软雅黑", "Microsoft YaHei" },
+                new string[] { "等线", "DengXian" },
+                new string[] { "宋体", "SimSun" },
+                new string[] { "Segoe UI", "Segoe UI" },
+                new string[] { "Arial", "Arial" }
+            };
 
         int selectedIdx = 0;
         for (int i = 0; i < candidates.Length; i++)
@@ -394,7 +440,7 @@ public class SettingsForm : Form
         if (mods == 0)
         {
             hotkeyStatusLabel.ForeColor = Color.FromArgb(182, 46, 42);
-            hotkeyStatusLabel.Text = "需包含修饰键";
+            hotkeyStatusLabel.Text = Lang.T("需包含修饰键", "Need Ctrl/Alt/Shift");
             return;
         }
 
@@ -411,14 +457,14 @@ public class SettingsForm : Form
         if (!enabled)
         {
             hotkeyStatusLabel.ForeColor = Color.FromArgb(124, 118, 110);
-            hotkeyStatusLabel.Text = "已关闭";
+            hotkeyStatusLabel.Text = Lang.T("已关闭", "Disabled");
             return;
         }
 
         if (app.HotkeyWindow == null)
         {
             hotkeyStatusLabel.ForeColor = Color.FromArgb(90, 86, 80);
-            hotkeyStatusLabel.Text = "待生效";
+            hotkeyStatusLabel.Text = Lang.T("待生效", "Pending");
             return;
         }
 
@@ -431,18 +477,18 @@ public class SettingsForm : Form
             if (app.HotkeyWindow.IsRegistered)
             {
                 hotkeyStatusLabel.ForeColor = Color.FromArgb(46, 125, 79);
-                hotkeyStatusLabel.Text = "已注册";
+                hotkeyStatusLabel.Text = Lang.T("已注册", "Active");
             }
             else
             {
                 hotkeyStatusLabel.ForeColor = Color.FromArgb(182, 46, 42);
-                hotkeyStatusLabel.Text = "已被占用";
+                hotkeyStatusLabel.Text = Lang.T("已被占用", "In Use");
             }
         }
         else
         {
             hotkeyStatusLabel.ForeColor = Color.FromArgb(62, 108, 176);
-            hotkeyStatusLabel.Text = "保存后生效";
+            hotkeyStatusLabel.Text = Lang.T("保存后生效", "Save to Apply");
         }
     }
 
@@ -461,7 +507,9 @@ public class SettingsForm : Form
     {
         using (FolderBrowserDialog dlg = new FolderBrowserDialog())
         {
-            dlg.Description = "选择桌面便签数据保存目录（可指向 OneDrive / 坚果云等同步目录）";
+            dlg.Description = Lang.T(
+                "选择桌面便签数据保存目录（可指向 OneDrive / 坚果云等同步目录）",
+                "Choose data folder for Desktop Sticky Notes (e.g., OneDrive or Dropbox folder)");
             dlg.SelectedPath = GetEffectiveDirPreview();
             if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
             {
@@ -489,8 +537,10 @@ public class SettingsForm : Form
                     {
                         DialogResult copyChoice = MessageBox.Show(
                             this,
-                            "目标目录尚无 notes.json，是否将当前便签数据复制到新目录？",
-                            "迁移当前便签",
+                            Lang.T(
+                                "目标目录尚无 notes.json，是否将当前便签数据复制到新目录？",
+                                "notes.json does not exist in the selected folder yet. Copy your current notes there?"),
+                            Lang.T("迁移当前便签", "Migrate Notes"),
                             MessageBoxButtons.YesNoCancel,
                             MessageBoxIcon.Question);
                         if (copyChoice == DialogResult.Cancel)
@@ -507,7 +557,12 @@ public class SettingsForm : Form
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "无法使用该目录：" + ex.Message, "目录无效", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(
+                    this,
+                    Lang.T("无法使用该目录：", "Cannot use this folder: ") + ex.Message,
+                    Lang.T("目录无效", "Invalid Folder"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
                 return;
             }
         }
@@ -517,7 +572,12 @@ public class SettingsForm : Form
             string startupErr;
             if (!StartupManager.SetEnabled(startupCheck.Checked, Application.ExecutablePath, out startupErr))
             {
-                MessageBox.Show(this, "更新开机自启失败：" + startupErr, "设置提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(
+                    this,
+                    Lang.T("更新开机自启失败：", "Failed to update startup setting: ") + startupErr,
+                    Lang.T("设置提示", "Notice"),
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
                 return;
             }
         }
@@ -525,12 +585,16 @@ public class SettingsForm : Form
         string chosenColor = DesktopNotes.Colors[Math.Max(0, Math.Min(DesktopNotes.Colors.Length - 1, defaultColorBox.SelectedIndex))];
         string chosenFont = fontFamilies.Count > 0 && defaultFontBox.SelectedIndex >= 0
             ? fontFamilies[defaultFontBox.SelectedIndex]
-            : "Microsoft YaHei UI";
+            : Lang.UiFontName;
+        string chosenLang = languageBox.SelectedIndex == 1
+            ? Lang.ModeZh
+            : (languageBox.SelectedIndex == 2 ? Lang.ModeEn : Lang.ModeAuto);
 
         bool hotkeyRegistered;
         app.ApplySettings(
             muteCheck.Checked,
             hoverFadeCheck.Checked,
+            chosenLang,
             chosenColor,
             chosenFont,
             hotkeyEnabledCheck.Checked,
@@ -543,8 +607,12 @@ public class SettingsForm : Form
         {
             MessageBox.Show(
                 this,
-                string.Format("快捷键 {0} 已被其他软件占用，其他设置已保存，你可以稍后换一组按键。", GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey)),
-                "快捷键冲突",
+                string.Format(
+                    Lang.T(
+                        "快捷键 {0} 已被其他软件占用，其他设置已保存，你可以稍后换一组按键。",
+                        "Hotkey {0} is already used by another app. Other settings were saved."),
+                    GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey)),
+                Lang.T("快捷键冲突", "Hotkey Conflict"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -552,8 +620,8 @@ public class SettingsForm : Form
         {
             MessageBox.Show(
                 this,
-                "数据目录已保存，将在下次重启桌面便签后生效。",
-                "数据目录已更新",
+                Lang.T("数据目录已保存，将在下次重启桌面便签后生效。", "Data folder saved. Restart Desktop Sticky Notes to apply."),
+                Lang.T("数据目录已更新", "Data Folder Updated"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }

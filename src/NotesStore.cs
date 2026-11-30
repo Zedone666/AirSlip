@@ -81,6 +81,7 @@ public class NotesStore
         {
             s.customDataDir = s.customDataDir.Trim();
         }
+        s.language = Lang.NormalizePreference(s.language);
     }
 
     public AppSettings ReadSettings()
@@ -141,7 +142,7 @@ public class NotesStore
         List<Note> list = json.Deserialize<List<Note>>(data);
         if (list == null)
         {
-            throw new InvalidDataException("需要便签数组。");
+            throw new InvalidDataException(Lang.T("需要便签数组。", "Expected a JSON array of notes."));
         }
 
         foreach (Note note in list)
@@ -154,14 +155,14 @@ public class NotesStore
                 double.IsInfinity(note.x) ||
                 double.IsInfinity(note.y))
             {
-                throw new InvalidDataException("便签数据格式不正确。");
+                throw new InvalidDataException(Lang.T("便签数据格式不正确。", "Invalid note data format."));
             }
 
             foreach (TaskItem task in note.tasks)
             {
                 if (task == null || task.text == null)
                 {
-                    throw new InvalidDataException("待办数据格式不正确。");
+                    throw new InvalidDataException(Lang.T("待办数据格式不正确。", "Invalid task item format."));
                 }
             }
 
@@ -329,9 +330,14 @@ public class NotesStore
     {
         if (note == null || note.tasks == null || note.tasks.Count == 0)
         {
-            return "(空白便签)";
+            return Lang.T("(空白便签)", "(Empty note)");
         }
         StringBuilder sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(note.title))
+        {
+            sb.Append("# ");
+            sb.Append(note.title.Trim());
+        }
         int added = 0;
         for (int i = 0; i < note.tasks.Count; i++)
         {
@@ -340,7 +346,7 @@ public class NotesStore
             {
                 continue;
             }
-            if (added > 0)
+            if (sb.Length > 0)
             {
                 sb.AppendLine();
             }
@@ -348,7 +354,7 @@ public class NotesStore
             sb.Append(t.text ?? string.Empty);
             added++;
         }
-        return added > 0 ? sb.ToString() : "(空白便签)";
+        return added > 0 || sb.Length > 0 ? sb.ToString() : Lang.T("(空白便签)", "(Empty note)");
     }
 
     public List<ArchiveSnapshotInfo> ListSnapshots()

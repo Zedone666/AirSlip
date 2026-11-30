@@ -199,6 +199,7 @@ public class AppSettings
     private int hotkeyKeyField;
     private string customDataDirField;
     private bool hoverFadeDisabledField;
+    private string languageField;
 
     public bool muteReminders
     {
@@ -246,6 +247,12 @@ public class AppSettings
     {
         get { return hoverFadeDisabledField; }
         set { hoverFadeDisabledField = value; }
+    }
+
+    public string language
+    {
+        get { return languageField; }
+        set { languageField = value; }
     }
 }
 

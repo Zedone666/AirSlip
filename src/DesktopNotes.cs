@@ -33,6 +33,21 @@ public class DesktopNotes : ApplicationContext
         "粉色"
     };
 
+    public static readonly string[] ColorNamesEn = new string[]
+    {
+        "Yellow",
+        "Peach",
+        "Green",
+        "Mint",
+        "Lavender",
+        "Pink"
+    };
+
+    public static string[] GetLocalizedColorNames()
+    {
+        return Lang.IsEnglish ? ColorNamesEn : ColorNames;
+    }
+
     private class SnoozedReminder
     {
         public Note Note { get; set; }
@@ -46,9 +61,9 @@ public class DesktopNotes : ApplicationContext
     private readonly ContextMenuStrip trayMenu;
     private readonly Icon icon;
     private readonly NotifyIcon tray;
-    private readonly ToolStripMenuItem overlayToggle;
-    private readonly ToolStripMenuItem muteRemindersItem;
-    private readonly ToolStripMenuItem startupToggleItem;
+    private ToolStripMenuItem overlayToggle;
+    private ToolStripMenuItem muteRemindersItem;
+    private ToolStripMenuItem startupToggleItem;
     private readonly System.Windows.Forms.Timer archiveTimer;
     private readonly System.Windows.Forms.Timer saveTimer;
     private readonly System.Windows.Forms.Timer reminderTimer;
@@ -80,6 +95,7 @@ public class DesktopNotes : ApplicationContext
         this.activeToasts = new List<ReminderToastForm>();
         this.snoozedReminders = new List<SnoozedReminder>();
         this.settings = store.ReadSettings();
+        Lang.SetPreference(this.settings.language);
 
         this.archiveTimer = new System.Windows.Forms.Timer();
         this.archiveTimer.Interval = 3000;
@@ -119,42 +135,10 @@ public class DesktopNotes : ApplicationContext
 
         this.icon = LoadApplicationIcon();
 
-        trayMenu.Items.Add("立即归档", null, delegate { ArchiveNow(); });
-        trayMenu.Items.Add("历史便签...", null, delegate { ShowHistoryWindow(); });
-        trayMenu.Items.Add(ColorChoices("新建便签", delegate(string color) { Add(color); }));
-        trayMenu.Items.Add("显示全部", null, delegate { ShowAll(); });
-        trayMenu.Items.Add("隐藏全部", null, delegate
-        {
-            foreach (Paper p in papers)
-            {
-                p.HideNote();
-            }
-        });
-        overlayToggle = (ToolStripMenuItem)trayMenu.Items.Add("全部便签进入透明穿透", null, delegate { ToggleOverlayMode(); });
-        trayMenu.Opening += delegate { RefreshOverlayMenu(); };
-
-        muteRemindersItem = (ToolStripMenuItem)trayMenu.Items.Add("提醒静音", null, delegate { ToggleMuteReminders(); });
-        muteRemindersItem.Checked = settings.muteReminders;
-        trayMenu.Opening += delegate { muteRemindersItem.Checked = settings.muteReminders; };
-
-        ToolStripItem reopenClosed = trayMenu.Items.Add("重新打开已关闭的便签", null, delegate { ReopenClosed(); });
-        trayMenu.Opening += delegate
-        {
-            reopenClosed.Enabled = notes.Exists(delegate(Note n) { return n.closed; });
-        };
-
-        trayMenu.Items.Add("导入旧便签", null, delegate { Import(); });
-        trayMenu.Items.Add(new ToolStripSeparator());
-
-        startupToggleItem = (ToolStripMenuItem)trayMenu.Items.Add("开机自动启动", null, delegate { ToggleStartupFromTray(); });
-        trayMenu.Opening += delegate { startupToggleItem.Checked = !testingMode && StartupManager.IsEnabled(); };
-        trayMenu.Items.Add("设置...", null, delegate { ShowSettingsWindow(); });
-        trayMenu.Items.Add("关于...", null, delegate { ShowAboutDialog(); });
-        trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add("退出", null, delegate { ExitThread(); });
+        BuildTrayMenu();
 
         tray = new NotifyIcon();
-        tray.Text = "桌面便签";
+        tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
         tray.Icon = icon;
         tray.ContextMenuStrip = trayMenu;
         tray.Visible = !testing;
@@ -327,6 +311,109 @@ public class DesktopNotes : ApplicationContext
         settingsForm.Activate();
     }
 
+    private void BuildTrayMenu()
+    {
+        trayMenu.Items.Clear();
+        trayMenu.Items.Add(Lang.T("立即归档", "Archive Now"), null, delegate { ArchiveNow(); });
+        trayMenu.Items.Add(Lang.T("历史便签...", "History && Snapshots..."), null, delegate { ShowHistoryWindow(); });
+        trayMenu.Items.Add(ColorChoices(Lang.T("新建便签", "New Note"), delegate(string color) { Add(color); }));
+        trayMenu.Items.Add(Lang.T("显示全部", "Show All"), null, delegate { ShowAll(); });
+        trayMenu.Items.Add(Lang.T("隐藏全部", "Hide All"), null, delegate
+        {
+            foreach (Paper p in papers)
+            {
+                p.HideNote();
+            }
+        });
+        overlayToggle = (ToolStripMenuItem)trayMenu.Items.Add(
+            Lang.T("全部便签进入透明穿透", "Transparent Mode (All Notes)"),
+            null,
+            delegate { ToggleOverlayMode(); });
+        RefreshOverlayMenu();
+
+        muteRemindersItem = (ToolStripMenuItem)trayMenu.Items.Add(
+            Lang.T("提醒静音", "Mute Reminders"),
+            null,
+            delegate { ToggleMuteReminders(); });
+        muteRemindersItem.Checked = settings.muteReminders;
+
+        ToolStripItem reopenClosed = trayMenu.Items.Add(
+            Lang.T("重新打开已关闭的便签", "Reopen Closed Notes"),
+            null,
+            delegate { ReopenClosed(); });
+
+        trayMenu.Items.Add(Lang.T("导入旧便签", "Import Notes..."), null, delegate { Import(); });
+        trayMenu.Items.Add(new ToolStripSeparator());
+
+        startupToggleItem = (ToolStripMenuItem)trayMenu.Items.Add(
+            Lang.T("开机自动启动", "Launch at Startup"),
+            null,
+            delegate { ToggleStartupFromTray(); });
+        trayMenu.Items.Add(Lang.T("设置...", "Settings..."), null, delegate { ShowSettingsWindow(); });
+
+        ToolStripMenuItem langMenu = new ToolStripMenuItem(Lang.T("界面语言 (Language)", "Language (语言)"));
+        ToolStripMenuItem langAuto = new ToolStripMenuItem(Lang.T("跟随系统", "Auto (Follow System)"), null, delegate { ChangeLanguagePreference(Lang.ModeAuto); });
+        ToolStripMenuItem langZh = new ToolStripMenuItem("简体中文", null, delegate { ChangeLanguagePreference(Lang.ModeZh); });
+        ToolStripMenuItem langEn = new ToolStripMenuItem("English", null, delegate { ChangeLanguagePreference(Lang.ModeEn); });
+        langMenu.DropDownItems.AddRange(new ToolStripItem[] { langAuto, langZh, langEn });
+        trayMenu.Items.Add(langMenu);
+
+        trayMenu.Items.Add(Lang.T("关于...", "About..."), null, delegate { ShowAboutDialog(); });
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add(Lang.T("退出", "Exit"), null, delegate { ExitThread(); });
+
+        trayMenu.Opening += delegate
+        {
+            RefreshOverlayMenu();
+            muteRemindersItem.Checked = settings.muteReminders;
+            reopenClosed.Enabled = notes.Exists(delegate(Note n) { return n.closed; });
+            startupToggleItem.Checked = !testingMode && StartupManager.IsEnabled();
+            string curLang = Lang.NormalizePreference(settings.language);
+            langAuto.Checked = curLang == Lang.ModeAuto;
+            langZh.Checked = curLang == Lang.ModeZh;
+            langEn.Checked = curLang == Lang.ModeEn;
+        };
+    }
+
+    public void ChangeLanguagePreference(string pref)
+    {
+        settings.language = Lang.NormalizePreference(pref);
+        NotesStore.NormalizeSettings(settings);
+        Lang.SetPreference(settings.language);
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch
+        {
+        }
+        RefreshLanguageUi();
+    }
+
+    public void RefreshLanguageUi()
+    {
+        if (tray != null)
+        {
+            tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+        }
+        BuildTrayMenu();
+        for (int i = 0; i < papers.Count; i++)
+        {
+            papers[i].RefreshLanguageUi();
+        }
+        if (historyForm != null && !historyForm.IsDisposed)
+        {
+            bool wasVisible = historyForm.Visible;
+            historyForm.AllowRealClose();
+            historyForm.Dispose();
+            historyForm = null;
+            if (wasVisible)
+            {
+                ShowHistoryWindow();
+            }
+        }
+    }
+
     public void ToggleStartupFromTray()
     {
         if (testingMode)
@@ -337,7 +424,11 @@ public class DesktopNotes : ApplicationContext
         string err;
         if (!StartupManager.SetEnabled(next, Application.ExecutablePath, out err))
         {
-            MessageBox.Show("无法修改开机自启设置：" + err, "桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(
+                Lang.T("无法修改开机自启设置：", "Could not update startup setting: ") + err,
+                Lang.T("桌面便签", "Desktop Sticky Notes"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
         startupToggleItem.Checked = StartupManager.IsEnabled();
     }
@@ -351,7 +442,7 @@ public class DesktopNotes : ApplicationContext
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "无法打开日志目录", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, Lang.T("无法打开日志目录", "Could not open log folder"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -359,17 +450,24 @@ public class DesktopNotes : ApplicationContext
     {
         string hotkeyText = (!settings.hotkeyDisabled)
             ? GlobalHotkeyWindow.FormatHotkey((uint)settings.hotkeyModifiers, (Keys)settings.hotkeyKey)
-            : "已禁用";
+            : Lang.T("已禁用", "Disabled");
         string info = string.Format(
-            "桌面便签 v2.10.0.0\r\n\r\n"
-            + "当前数据目录：\r\n{0}\r\n\r\n"
-            + "全局透明穿透快捷键：{1}\r\n"
-            + "行内排序快捷键：Alt + ↑ / ↓\r\n"
-            + "误删待办撤销：Ctrl + Z\r\n\r\n"
-            + "所有便签与定时提醒数据均保存在本地，不会上传网络。",
+            Lang.T(
+                "桌面便签 v2.11.0.0\r\n\r\n"
+                + "当前数据目录：\r\n{0}\r\n\r\n"
+                + "全局透明穿透快捷键：{1}\r\n"
+                + "行内排序快捷键：Alt + ↑ / ↓\r\n"
+                + "误删待办撤销：Ctrl + Z\r\n\r\n"
+                + "所有便签与定时提醒数据均保存在本地，不会上传网络。",
+                "Desktop Sticky Notes v2.11.0.0\r\n\r\n"
+                + "Data Folder:\r\n{0}\r\n\r\n"
+                + "Global Transparent Hotkey: {1}\r\n"
+                + "Reorder Task: Alt + Up / Down\r\n"
+                + "Undo Task Delete: Ctrl + Z\r\n\r\n"
+                + "All notes and reminders stay locally on your PC."),
             Path.GetDirectoryName(store.FilePath),
             hotkeyText);
-        MessageBox.Show(info, "关于桌面便签", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(info, Lang.T("关于桌面便签", "About Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     public void ApplySettings(
@@ -385,6 +483,7 @@ public class DesktopNotes : ApplicationContext
         ApplySettings(
             mute,
             !settings.hoverFadeDisabled,
+            settings.language,
             defaultColor,
             defaultFont,
             hotkeyEnabled,
@@ -405,8 +504,37 @@ public class DesktopNotes : ApplicationContext
         string customDataDir,
         out bool hotkeyRegistered)
     {
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            settings.language,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            customDataDir,
+            out hotkeyRegistered);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        string customDataDir,
+        out bool hotkeyRegistered)
+    {
+        bool prevEnglish = Lang.IsEnglish;
+        string prevPref = Lang.CurrentPreference;
+
         settings.muteReminders = mute;
         settings.hoverFadeDisabled = !hoverFadeEnabled;
+        settings.language = Lang.NormalizePreference(languagePref);
         settings.defaultColor = defaultColor;
         settings.defaultFontFamily = defaultFont;
         settings.hotkeyDisabled = !hotkeyEnabled;
@@ -415,6 +543,7 @@ public class DesktopNotes : ApplicationContext
         settings.customDataDir = customDataDir;
         NotesStore.NormalizeSettings(settings);
 
+        Lang.SetPreference(settings.language);
         muteRemindersItem.Checked = settings.muteReminders;
         for (int i = 0; i < papers.Count; i++)
         {
@@ -431,6 +560,11 @@ public class DesktopNotes : ApplicationContext
         }
         RefreshOverlayMenu();
 
+        if (prevEnglish != Lang.IsEnglish || !string.Equals(prevPref, Lang.CurrentPreference, StringComparison.Ordinal))
+        {
+            RefreshLanguageUi();
+        }
+
         try
         {
             store.SaveSettings(settings);
@@ -439,7 +573,7 @@ public class DesktopNotes : ApplicationContext
         {
             if (!testingMode)
             {
-                tray.ShowBalloonTip(3000, "设置保存失败", ex.Message, ToolTipIcon.Warning);
+                tray.ShowBalloonTip(3000, Lang.T("设置保存失败", "Failed to save settings"), ex.Message, ToolTipIcon.Warning);
             }
         }
     }
@@ -456,11 +590,12 @@ public class DesktopNotes : ApplicationContext
     public static string GetColorDisplayName(string colorHtml)
     {
         int idx = Array.IndexOf(Colors, colorHtml);
-        if (idx >= 0 && idx < ColorNames.Length)
+        string[] names = GetLocalizedColorNames();
+        if (idx >= 0 && idx < names.Length)
         {
-            return ColorNames[idx];
+            return names[idx];
         }
-        return "便签";
+        return Lang.T("便签", "Note");
     }
 
     public void ShowHistoryWindow()
@@ -490,7 +625,7 @@ public class DesktopNotes : ApplicationContext
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "无法打开历史归档", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, Lang.T("无法打开历史归档", "Could not open archive folder"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -543,11 +678,12 @@ public class DesktopNotes : ApplicationContext
     private ToolStripMenuItem ColorChoices(string title, Action<string> choose)
     {
         ToolStripMenuItem parent = new ToolStripMenuItem(title);
+        string[] names = GetLocalizedColorNames();
         for (int i = 0; i < Colors.Length; i++)
         {
             string color = Colors[i];
             ToolStripMenuItem item = new ToolStripMenuItem(
-                ColorNames[i],
+                names[i],
                 null,
                 delegate { choose(color); });
             item.BackColor = ColorTranslator.FromHtml(color);
@@ -559,17 +695,17 @@ public class DesktopNotes : ApplicationContext
     public ContextMenuStrip PaperMenu(Paper paper)
     {
         ContextMenuStrip menu = new ContextMenuStrip();
-        menu.Items.Add("添加待办", null, delegate { paper.AddTask(); });
-        ToolStripMenuItem titleItem = new ToolStripMenuItem("设置标题...", null, delegate { paper.BeginTitleEdit(); });
-        ToolStripMenuItem collapseItem = new ToolStripMenuItem("折叠便签", null, delegate { paper.ToggleCollapsed(); });
+        menu.Items.Add(Lang.T("添加待办", "Add Task"), null, delegate { paper.AddTask(); });
+        ToolStripMenuItem titleItem = new ToolStripMenuItem(Lang.T("设置标题...", "Set Title..."), null, delegate { paper.BeginTitleEdit(); });
+        ToolStripMenuItem collapseItem = new ToolStripMenuItem(Lang.T("折叠便签", "Collapse Note"), null, delegate { paper.ToggleCollapsed(); });
         menu.Items.Add(titleItem);
         menu.Items.Add(collapseItem);
         menu.Items.Add(new ToolStripSeparator());
 
-        ToolStripMenuItem organizeMenu = new ToolStripMenuItem("整理待办");
-        ToolStripMenuItem sortDoneItem = new ToolStripMenuItem("已完成沉底", null, delegate { paper.SortDoneTasksToBottom(); });
-        ToolStripMenuItem clearDoneItem = new ToolStripMenuItem("清理已完成待办", null, delegate { paper.ClearCompletedTasks(); });
-        ToolStripMenuItem copyMdItem = new ToolStripMenuItem("复制为清单（Markdown）", null, delegate { paper.CopyChecklistToClipboard(); });
+        ToolStripMenuItem organizeMenu = new ToolStripMenuItem(Lang.T("整理待办", "Organize Tasks"));
+        ToolStripMenuItem sortDoneItem = new ToolStripMenuItem(Lang.T("已完成沉底", "Move Completed to Bottom"), null, delegate { paper.SortDoneTasksToBottom(); });
+        ToolStripMenuItem clearDoneItem = new ToolStripMenuItem(Lang.T("清理已完成待办", "Clear Completed Tasks"), null, delegate { paper.ClearCompletedTasks(); });
+        ToolStripMenuItem copyMdItem = new ToolStripMenuItem(Lang.T("复制为清单（Markdown）", "Copy as Markdown Checklist"), null, delegate { paper.CopyChecklistToClipboard(); });
         organizeMenu.DropDownItems.Add(sortDoneItem);
         organizeMenu.DropDownItems.Add(clearDoneItem);
         organizeMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -579,27 +715,45 @@ public class DesktopNotes : ApplicationContext
 
         menu.Opening += delegate
         {
-            titleItem.Text = string.IsNullOrWhiteSpace(paper.Data.title) ? "设置标题..." : "修改标题...";
-            collapseItem.Text = paper.Data.collapsed ? "展开便签" : "折叠便签";
+            titleItem.Text = string.IsNullOrWhiteSpace(paper.Data.title)
+                ? Lang.T("设置标题...", "Set Title...")
+                : Lang.T("修改标题...", "Edit Title...");
+            collapseItem.Text = paper.Data.collapsed
+                ? Lang.T("展开便签", "Expand Note")
+                : Lang.T("折叠便签", "Collapse Note");
             int doneCount = paper.CountCompletedTasks();
             sortDoneItem.Enabled = doneCount > 0 && paper.Data.tasks.Count > 1;
             clearDoneItem.Enabled = doneCount > 0;
-            clearDoneItem.Text = doneCount > 0 ? string.Format("清理已完成待办（{0} 项）", doneCount) : "清理已完成待办";
+            clearDoneItem.Text = doneCount > 0
+                ? string.Format(Lang.T("清理已完成待办（{0} 项）", "Clear Completed ({0})"), doneCount)
+                : Lang.T("清理已完成待办", "Clear Completed Tasks");
             copyMdItem.Enabled = !string.IsNullOrWhiteSpace(paper.FormatAsMarkdownChecklist());
         };
 
-        menu.Items.Add(ColorChoices("更换颜色", delegate(string color) { paper.Recolor(color); }));
+        menu.Items.Add(ColorChoices(Lang.T("更换颜色", "Color"), delegate(string color) { paper.Recolor(color); }));
 
-        ToolStripMenuItem fontMenu = new ToolStripMenuItem("更换字体");
+        ToolStripMenuItem fontMenu = new ToolStripMenuItem(Lang.T("更换字体", "Font"));
         fontMenu.Name = "fontChoices";
 
-        string[][] candidates = new string[][]
-        {
-            new string[] { "微软雅黑 UI", "Microsoft YaHei UI" },
-            new string[] { "微软雅黑", "Microsoft YaHei" },
-            new string[] { "等线", "DengXian" },
-            new string[] { "宋体", "SimSun" }
-        };
+        string[][] candidates = Lang.IsEnglish
+            ? new string[][]
+            {
+                new string[] { "Segoe UI", "Segoe UI" },
+                new string[] { "Arial", "Arial" },
+                new string[] { "Microsoft YaHei UI", "Microsoft YaHei UI" },
+                new string[] { "Microsoft YaHei", "Microsoft YaHei" },
+                new string[] { "DengXian", "DengXian" },
+                new string[] { "SimSun", "SimSun" }
+            }
+            : new string[][]
+            {
+                new string[] { "微软雅黑 UI", "Microsoft YaHei UI" },
+                new string[] { "微软雅黑", "Microsoft YaHei" },
+                new string[] { "等线", "DengXian" },
+                new string[] { "宋体", "SimSun" },
+                new string[] { "Segoe UI", "Segoe UI" },
+                new string[] { "Arial", "Arial" }
+            };
 
         foreach (string[] entry in candidates)
         {
@@ -629,9 +783,11 @@ public class DesktopNotes : ApplicationContext
         }
 
         // Overlay opacity submenu
-        ToolStripMenuItem opacityMenu = new ToolStripMenuItem("穿透透明度");
+        ToolStripMenuItem opacityMenu = new ToolStripMenuItem(Lang.T("穿透透明度", "Overlay Opacity"));
         double[] opacityValues = new double[] { 0.34, 0.55, 0.75, 0.88 };
-        string[] opacityLabels = new string[] { "34%（偏透）", "55%（适中）", "75%（默认）", "88%（清晰）" };
+        string[] opacityLabels = Lang.IsEnglish
+            ? new string[] { "34% (Lighter)", "55% (Balanced)", "75% (Default)", "88% (Crisp)" }
+            : new string[] { "34%（偏透）", "55%（适中）", "75%（默认）", "88%（清晰）" };
         for (int i = 0; i < opacityValues.Length; i++)
         {
             double val = opacityValues[i];
@@ -646,10 +802,19 @@ public class DesktopNotes : ApplicationContext
         menu.Items.Add(opacityMenu);
 
         // Overlay contrast submenu
-        ToolStripMenuItem contrastMenu = new ToolStripMenuItem("穿透文字样式");
-        ToolStripMenuItem autoTextItem = new ToolStripMenuItem("自动（平时原色，黑底悬停浅色轮廓）（默认）", null, delegate { paper.ChangeOverlayContrast("auto"); });
-        ToolStripMenuItem darkTextItem = new ToolStripMenuItem("固定原色纸底（始终深色字）", null, delegate { paper.ChangeOverlayContrast("force-dark"); });
-        ToolStripMenuItem lightTextItem = new ToolStripMenuItem("固定深色玻璃（始终浅色字）", null, delegate { paper.ChangeOverlayContrast("light"); });
+        ToolStripMenuItem contrastMenu = new ToolStripMenuItem(Lang.T("穿透文字样式", "Overlay Style"));
+        ToolStripMenuItem autoTextItem = new ToolStripMenuItem(
+            Lang.T("自动（平时原色，黑底悬停浅色轮廓）（默认）", "Auto (Pastel Idle, Light Ghost on Dark Hover)"),
+            null,
+            delegate { paper.ChangeOverlayContrast("auto"); });
+        ToolStripMenuItem darkTextItem = new ToolStripMenuItem(
+            Lang.T("固定原色纸底（始终深色字）", "Pastel Paper (Dark Text)"),
+            null,
+            delegate { paper.ChangeOverlayContrast("force-dark"); });
+        ToolStripMenuItem lightTextItem = new ToolStripMenuItem(
+            Lang.T("固定深色玻璃（始终浅色字）", "Dark Glass (Light Text)"),
+            null,
+            delegate { paper.ChangeOverlayContrast("light"); });
         contrastMenu.DropDownItems.Add(autoTextItem);
         contrastMenu.DropDownItems.Add(darkTextItem);
         contrastMenu.DropDownItems.Add(lightTextItem);
@@ -662,28 +827,30 @@ public class DesktopNotes : ApplicationContext
         };
         menu.Items.Add(contrastMenu);
 
-        ToolStripMenuItem pinItem = (ToolStripMenuItem)menu.Items.Add("置顶", null, delegate { paper.TogglePin(); });
+        ToolStripMenuItem pinItem = (ToolStripMenuItem)menu.Items.Add(Lang.T("置顶", "Always on Top"), null, delegate { paper.TogglePin(); });
         menu.Opening += delegate { pinItem.Checked = paper.Data.pinned; };
 
-        ToolStripMenuItem timerBarItem = (ToolStripMenuItem)menu.Items.Add("显示计时条", null, delegate { paper.ToggleTimerBar(); });
+        ToolStripMenuItem timerBarItem = (ToolStripMenuItem)menu.Items.Add(Lang.T("显示计时条", "Show Timer Bar"), null, delegate { paper.ToggleTimerBar(); });
         menu.Opening += delegate
         {
             timerBarItem.Checked = paper.Data.timerVisible;
-            timerBarItem.Text = paper.Data.timerVisible ? "隐藏计时条" : "显示计时条";
+            timerBarItem.Text = paper.Data.timerVisible
+                ? Lang.T("隐藏计时条", "Hide Timer Bar")
+                : Lang.T("显示计时条", "Show Timer Bar");
         };
 
-        menu.Items.Add(ColorChoices("新建便签", delegate(string color) { Add(color); }));
-        menu.Items.Add("切换全部便签到透明穿透", null, delegate { SetOverlayMode(true); });
-        menu.Items.Add("历史便签...", null, delegate { ShowHistoryWindow(); });
-        menu.Items.Add("设置...", null, delegate { ShowSettingsWindow(); });
+        menu.Items.Add(ColorChoices(Lang.T("新建便签", "New Note"), delegate(string color) { Add(color); }));
+        menu.Items.Add(Lang.T("切换全部便签到透明穿透", "Transparent Mode (All Notes)"), null, delegate { SetOverlayMode(true); });
+        menu.Items.Add(Lang.T("历史便签...", "History && Snapshots..."), null, delegate { ShowHistoryWindow(); });
+        menu.Items.Add(Lang.T("设置...", "Settings..."), null, delegate { ShowSettingsWindow(); });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("暂时隐藏", null, delegate { paper.HideNote(); });
-        menu.Items.Add("删除便签", null, delegate
+        menu.Items.Add(Lang.T("暂时隐藏", "Hide Note"), null, delegate { paper.HideNote(); });
+        menu.Items.Add(Lang.T("删除便签", "Delete Note"), null, delegate
         {
             if (MessageBox.Show(
                     paper,
-                    "删除这张便签及其中的待办？",
-                    "删除便签",
+                    Lang.T("删除这张便签及其中的待办？", "Delete this note and all its tasks?"),
+                    Lang.T("删除便签", "Delete Note"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes)
@@ -801,6 +968,8 @@ public class DesktopNotes : ApplicationContext
             }
 
             Note cloned = NotesStore.CloneNote(snapshotNote, false);
+            existing.title = cloned.title;
+            existing.collapsed = cloned.collapsed;
             existing.color = cloned.color;
             existing.fontFamily = cloned.fontFamily;
             existing.x = cloned.x;
@@ -901,7 +1070,9 @@ public class DesktopNotes : ApplicationContext
             ? (" (" + hotkeyWindow.CurrentDisplayText + ")")
             : string.Empty;
         overlayToggle.Checked = active;
-        overlayToggle.Text = (active ? "退出透明穿透，恢复编辑" : "全部便签进入透明穿透") + hotkeyHint;
+        overlayToggle.Text = (active
+            ? Lang.T("退出透明穿透，恢复编辑", "Exit Transparent Mode")
+            : Lang.T("全部便签进入透明穿透", "Transparent Mode (All Notes)")) + hotkeyHint;
     }
 
     public bool RemindersMuted
@@ -926,7 +1097,7 @@ public class DesktopNotes : ApplicationContext
         {
             if (!testingMode)
             {
-                tray.ShowBalloonTip(3000, "设置保存失败", ex.Message, ToolTipIcon.Warning);
+                tray.ShowBalloonTip(4000, Lang.T("设置保存失败", "Failed to save settings"), ex.Message, ToolTipIcon.Warning);
             }
         }
     }
@@ -1053,7 +1224,7 @@ public class DesktopNotes : ApplicationContext
 
     public void ShowTaskReminderToast(Note note, TaskItem task, DateTime scheduledAt, bool isCatchup)
     {
-        string title = isCatchup ? "补发提醒" : "定时提醒";
+        string title = isCatchup ? Lang.T("补发提醒", "Missed Reminder") : Lang.T("定时提醒", "Reminder");
         string repeatName = ReminderSchedule.GetRepeatDisplayName(task.remindRepeat);
         string sub = string.Format(
             CultureInfo.InvariantCulture,
@@ -1065,13 +1236,13 @@ public class DesktopNotes : ApplicationContext
         List<ToastActionItem> actions = new List<ToastActionItem>();
         actions.Add(new ToastActionItem
         {
-            Text = "知道了",
+            Text = Lang.T("知道了", "Got it"),
             Primary = false,
             Handler = null
         });
         actions.Add(new ToastActionItem
         {
-            Text = "稍后 5 分钟",
+            Text = Lang.T("稍后 5 分钟", "Snooze 5m"),
             Primary = false,
             Handler = delegate
             {
@@ -1080,7 +1251,7 @@ public class DesktopNotes : ApplicationContext
         });
         actions.Add(new ToastActionItem
         {
-            Text = "标记完成",
+            Text = Lang.T("标记完成", "Mark Done"),
             Primary = true,
             Handler = delegate
             {
@@ -1118,56 +1289,58 @@ public class DesktopNotes : ApplicationContext
 
         if (ev == TimerTickEvent.CountdownFinished)
         {
-            title = "倒计时结束";
-            body = string.Format("设定的 {0} 分钟倒计时已结束。", paper.TimerController.CountdownMinutes);
+            title = Lang.T("倒计时结束", "Countdown Finished");
+            body = string.Format(
+                Lang.T("设定的 {0} 分钟倒计时已结束。", "Your {0}-minute countdown is up."),
+                paper.TimerController.CountdownMinutes);
             accent = Color.FromArgb(48, 98, 176);
-            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem { Text = Lang.T("知道了", "Got it"), Primary = true, Handler = null });
             actions.Add(new ToastActionItem
             {
-                Text = "再计 5 分钟",
+                Text = Lang.T("再计 5 分钟", "+5 Min"),
                 Primary = false,
                 Handler = delegate { paper.StartExtraCountdownFromToast(5); }
             });
         }
         else if (ev == TimerTickEvent.PomodoroFocusFinished)
         {
-            title = "番茄专注完成";
+            title = Lang.T("番茄专注完成", "Focus Complete");
             body = string.Format(
-                "已完成第 {0} 轮专注，自动进入 {1} 分钟休息。",
+                Lang.T("已完成第 {0} 轮专注，自动进入 {1} 分钟休息。", "Focus round #{0} done! Starting {1}-min break."),
                 paper.TimerController.CompletedPomodoroCycles,
                 paper.TimerController.PomodoroBreakMinutes);
             accent = Color.FromArgb(196, 68, 56);
-            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem { Text = Lang.T("知道了", "Got it"), Primary = true, Handler = null });
             actions.Add(new ToastActionItem
             {
-                Text = "暂停计时",
+                Text = Lang.T("暂停计时", "Pause"),
                 Primary = false,
                 Handler = delegate { paper.PauseTimerFromToast(); }
             });
             actions.Add(new ToastActionItem
             {
-                Text = "跳过休息",
+                Text = Lang.T("跳过休息", "Skip Break"),
                 Primary = false,
                 Handler = delegate { paper.SkipPomodoroPhaseFromToast(); }
             });
         }
         else
         {
-            title = "休息结束";
+            title = Lang.T("休息结束", "Break Over");
             body = string.Format(
-                "已自动开始新一轮 {0} 分钟番茄专注。",
+                Lang.T("已自动开始新一轮 {0} 分钟番茄专注。", "Started a new {0}-min focus session."),
                 paper.TimerController.PomodoroFocusMinutes);
             accent = Color.FromArgb(46, 125, 79);
-            actions.Add(new ToastActionItem { Text = "知道了", Primary = true, Handler = null });
+            actions.Add(new ToastActionItem { Text = Lang.T("知道了", "Got it"), Primary = true, Handler = null });
             actions.Add(new ToastActionItem
             {
-                Text = "暂停计时",
+                Text = Lang.T("暂停计时", "Pause"),
                 Primary = false,
                 Handler = delegate { paper.PauseTimerFromToast(); }
             });
             actions.Add(new ToastActionItem
             {
-                Text = "跳过专注",
+                Text = Lang.T("跳过专注", "Skip Focus"),
                 Primary = false,
                 Handler = delegate { paper.SkipPomodoroPhaseFromToast(); }
             });
@@ -1273,7 +1446,7 @@ public class DesktopNotes : ApplicationContext
         {
             if (!testingMode)
             {
-                tray.ShowBalloonTip(4000, "便签保存失败", ex.Message, ToolTipIcon.Error);
+                tray.ShowBalloonTip(4000, Lang.T("便签保存失败", "Failed to save notes"), ex.Message, ToolTipIcon.Error);
             }
         }
     }
@@ -1291,7 +1464,7 @@ public class DesktopNotes : ApplicationContext
         {
             if (!testingMode)
             {
-                tray.ShowBalloonTip(4000, "历史归档失败", ex.Message, ToolTipIcon.Error);
+                tray.ShowBalloonTip(4000, Lang.T("历史归档失败", "Failed to archive history"), ex.Message, ToolTipIcon.Error);
             }
             archiveTimer.Start();
             return false;
@@ -1379,8 +1552,8 @@ public class DesktopNotes : ApplicationContext
     {
         using (OpenFileDialog dialog = new OpenFileDialog())
         {
-            dialog.Filter = "便签备份 (*.json)|*.json";
-            dialog.Title = "导入旧便签";
+            dialog.Filter = Lang.T("便签备份 (*.json)|*.json", "Sticky Notes Backup (*.json)|*.json");
+            dialog.Title = Lang.T("导入旧便签", "Import Notes");
             if (dialog.ShowDialog() != DialogResult.OK)
             {
                 return;
@@ -1391,13 +1564,16 @@ public class DesktopNotes : ApplicationContext
                 ImportResult result = ImportFromFile(dialog.FileName);
                 if (!testingMode)
                 {
-                    string summary = string.Format("新增 {0} 张，跳过重复 {1} 张。", result.AddedCount, result.SkippedCount);
-                    tray.ShowBalloonTip(3500, "便签导入完成", summary, ToolTipIcon.Info);
+                    string summary = string.Format(
+                        Lang.T("新增 {0} 张，跳过重复 {1} 张。", "Added {0} notes, skipped {1} duplicates."),
+                        result.AddedCount,
+                        result.SkippedCount);
+                    tray.ShowBalloonTip(3500, Lang.T("便签导入完成", "Import Complete"), summary, ToolTipIcon.Info);
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(ex.Message, Lang.T("导入失败", "Import Failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }
