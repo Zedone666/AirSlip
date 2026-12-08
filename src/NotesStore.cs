@@ -28,10 +28,10 @@ public class NotesStore
     {
         this.json = new JavaScriptSerializer();
         this.json.MaxJsonLength = 16777216;
-        this.path = path;
+        this.path = Path.GetFullPath(path);
         this.settingsPath = string.IsNullOrWhiteSpace(settingsFilePath)
-            ? Path.Combine(Path.GetDirectoryName(path), "settings.json")
-            : settingsFilePath;
+            ? Path.Combine(Path.GetDirectoryName(this.path), "settings.json")
+            : Path.GetFullPath(settingsFilePath);
     }
 
     public string FilePath
@@ -434,7 +434,8 @@ public class NotesStore
         {
             return null;
         }
-        string baseDir = Path.GetFullPath(Path.GetDirectoryName(path));
+        string rawDir = Path.GetDirectoryName(path);
+        string baseDir = Path.GetFullPath(string.IsNullOrEmpty(rawDir) ? "." : rawDir);
         if (!baseDir.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
         {
             baseDir += Path.DirectorySeparatorChar;

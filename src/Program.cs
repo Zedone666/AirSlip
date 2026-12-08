@@ -103,6 +103,7 @@ public static class Program
     {
         try
         {
+            report = Path.GetFullPath(report);
             string dataPath = report + ".data";
             CleanupTestArtifacts(dataPath);
 
