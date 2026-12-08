@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="StickyNotes 是一款轻量的 Windows 桌面便签，支持透明穿透、待办和提醒。">
+  <title>StickyNotes · Windows 桌面便签</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="wrap topbar">
+    <a class="brand" href="#top"><span class="brand-icon" aria-hidden="true"></span> StickyNotes</a>
+    <nav aria-label="页面导航" data-label-en="Page navigation">
+      <a href="#screenshots" data-en="Screenshots">实拍</a>
+      <a href="https://github.com/Zedone666/Stickers">GitHub ↗</a>
+      <button id="language" type="button" lang="en">English</button>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="wrap hero" aria-labelledby="heading">
+      <div class="intro">
+        <p class="platform" data-en="Desktop notes for Windows">Windows 桌面便签</p>
+        <h1 id="heading" data-en="A little room for your thoughts.">把灵感随手
+贴在桌面。</h1>
+        <p class="lede" data-en="Keep your to-dos, timers, and reminders within reach. Click-through notes fade gently as you move the mouse over them.">待办、计时器和提醒，就放在手边。开启透明穿透，鼠标经过时，便签轻轻淡去。</p>
+        <a class="download" href="https://github.com/Zedone666/Stickers/releases/latest" data-en="Download latest v2.11b ↓">立即下载最新版 v2.11b ↓</a>
+        <p class="requirements" data-en="Windows 10 / 11 · No installation">Windows 10 / 11 · 解压即用</p>
+      </div>
+
+      <section class="simulator" aria-labelledby="sim-heading">
+        <div class="sim-header">
+          <h2 id="sim-heading" data-en="Try the overlay">体验透明便签</h2>
+          <div class="theme-toggle" role="group" aria-label="桌面主题" data-label-en="Desktop theme">
+            <button type="button" data-theme="light" aria-pressed="true" data-en="Light desktop">浅色桌面</button>
+            <button type="button" data-theme="dark" aria-pressed="false" data-en="Dark desktop">深色桌面</button>
+          </div>
+        </div>
+        <div class="desktop" id="desktop">
+          <div class="desktop-window" aria-hidden="true">
+            <div class="window-bar"><i></i><i></i><i></i></div>
+            <div class="window-lines"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <button id="note" class="note-target" type="button" aria-pressed="false" aria-label="切换便签穿透效果" data-label-en="Toggle the click-through effect">
+            <span class="paper">
+              <span class="paper-title" data-en="Today's list">今日清单</span>
+              <span class="task"><span class="check" aria-hidden="true"></span><span data-en="Capture a new idea">记下一个新点子</span></span>
+              <span class="task"><span class="check" aria-hidden="true"></span><span data-en="Read for 20 minutes">留二十分钟读书</span></span>
+              <span class="task done"><span class="check" aria-hidden="true">✓</span><span data-en="Tidy the desktop">整理桌面</span></span>
+            </span>
+          </button>
+          <div class="toast" id="toast" role="status" aria-hidden="true">
+            <strong data-en="StickyNotes reminder">便签提醒</strong>
+            <span data-en="Time to read for 20 minutes.">到时间了，留二十分钟读书。</span>
+          </div>
+        </div>
+        <div class="sim-footer">
+          <p data-en="Hover or tap the note. Move away to watch it spring back in 420 ms.">移入或点击便签。移出时，便签沿弹簧曲线在 420 ms 内浮回。</p>
+          <button id="reminder" type="button" data-en="Play reminder">播放提醒</button>
+        </div>
+      </section>
+    </section>
+
+    <section class="wrap comparison" aria-labelledby="comparison-heading">
+      <div>
+        <h2 id="comparison-heading" data-en="A smaller download">更小的下载体积</h2>
+        <p data-en="Zero extra dependencies · Cold start &lt;0.1 s">零额外依赖 · 冷启动 &lt;0.1 秒</p>
+      </div>
+      <figure class="chart" aria-label="体积对比" data-label-en="Download size comparison">
+        <div class="chart-label"><span>StickyNotes</span><strong>~352 KB</strong></div>
+        <div class="track" aria-hidden="true"><span class="bar sticky-bar"></span></div>
+        <div class="chart-label"><span data-en="Typical Electron sticky notes">常见 Electron 桌面便签</span><strong>120+ MB</strong></div>
+        <div class="track" aria-hidden="true"><span class="bar electron-bar"></span></div>
+        <figcaption data-en="Log scale. Approximate figures. Cold start varies by PC.">柱长使用对数刻度，数值为近似值。冷启动耗时因设备而异。</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap gallery" id="screenshots" aria-labelledby="gallery-heading">
+      <h2 id="gallery-heading" data-en="On the Windows desktop">Windows 桌面实拍</h2>
+      <div class="gallery-grid">
+        <figure>
+          <img src="./screenshots/preview-main.png" alt="Windows 桌面上的 StickyNotes 便签和待办清单" data-alt-en="StickyNotes notes and checklists on the Windows desktop" loading="lazy">
+          <figcaption data-en="Notes and to-dos">便签与待办</figcaption>
+        </figure>
+        <figure>
+          <img src="./screenshots/preview-overlay.png" alt="Windows 桌面上的透明穿透便签" data-alt-en="Click-through StickyNotes overlay on the Windows desktop" loading="lazy">
+          <figcaption data-en="Click-through mode">透明穿透模式</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>StickyNotes</span>
+    <a href="https://github.com/Zedone666/Stickers" data-en="Source on GitHub ↗">在 GitHub 查看源码 ↗</a>
+  </footer>
+</body>
+</html>
