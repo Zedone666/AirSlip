@@ -184,10 +184,13 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
     public const uint MOD_CONTROL = 0x0002;
     public const uint MOD_SHIFT = 0x0004;
     private const int WM_HOTKEY = 0x0312;
-    private const int HOTKEY_ID = 0x5A4E;
+    public const int DefaultOverlayHotkeyId = 0x5A4E;
+    public const int QuickCaptureHotkeyId = 0x5A4F;
     private const uint MOD_NOREPEAT = 0x4000;
 
     private readonly Action callback;
+    private readonly int hotkeyId;
+    private readonly Keys defaultFallbackKey;
     private bool registered;
     private bool enabledField;
     private uint modifiersField;
@@ -201,13 +204,20 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     public GlobalHotkeyWindow(Action onPressed)
-        : this(onPressed, true, MOD_CONTROL | MOD_ALT, Keys.P)
+        : this(onPressed, true, MOD_CONTROL | MOD_ALT, Keys.P, DefaultOverlayHotkeyId)
     {
     }
 
     public GlobalHotkeyWindow(Action onPressed, bool enabled, uint modifiers, Keys key)
+        : this(onPressed, enabled, modifiers, key, DefaultOverlayHotkeyId)
+    {
+    }
+
+    public GlobalHotkeyWindow(Action onPressed, bool enabled, uint modifiers, Keys key, int id)
     {
         callback = onPressed;
+        hotkeyId = id != 0 ? id : DefaultOverlayHotkeyId;
+        defaultFallbackKey = (key != Keys.None) ? key : Keys.P;
         CreateHandle(new CreateParams());
         Reconfigure(enabled, modifiers, key);
     }
@@ -247,7 +257,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
         {
             try
             {
-                UnregisterHotKey(Handle, HOTKEY_ID);
+                UnregisterHotKey(Handle, hotkeyId);
             }
             catch
             {
@@ -261,7 +271,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
         {
             modifiersField = MOD_CONTROL | MOD_ALT;
         }
-        keyField = key == Keys.None ? Keys.P : key;
+        keyField = key == Keys.None ? defaultFallbackKey : key;
 
         if (!enabledField)
         {
@@ -270,7 +280,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
 
         try
         {
-            registered = RegisterHotKey(Handle, HOTKEY_ID, modifiersField | MOD_NOREPEAT, (uint)keyField);
+            registered = RegisterHotKey(Handle, hotkeyId, modifiersField | MOD_NOREPEAT, (uint)keyField);
         }
         catch
         {
@@ -313,7 +323,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
+        if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == hotkeyId)
         {
             if (callback != null)
             {
@@ -337,7 +347,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
             {
                 try
                 {
-                    UnregisterHotKey(Handle, HOTKEY_ID);
+                    UnregisterHotKey(Handle, hotkeyId);
                 }
                 catch
                 {

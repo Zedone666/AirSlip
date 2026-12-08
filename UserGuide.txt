@@ -1,9 +1,11 @@
-Desktop Sticky Notes · User Guide
-Version: 2.11b (2.11.1.0 · Windows · English / 简体中文)
+AirSlip · 浮笺 · User Guide
+Version: 3.0.0-alpha.1 (Windows · English / 简体中文)
 
-Note: v2.11b builds on v2.11 with iOS-style spring motion—hovering a click-through note softly scales it to 96% depth and floats it back over 420ms, and reminder toasts enter and dismiss with a gentle vertical slide + fade.
+Notes:
+- v3.0.0-alpha.1: Rebranded as AirSlip, adding the global Ctrl + Alt + N Quick Capture bar with live local time parsing (e.g. "tomorrow 9am", "in 20m", "daily 08:30") and automatic focus return.
+- Built on v2.11b: click-through hover scales smoothly to 96% depth and floats back over a 420ms spring, while reminder toasts slide and fade cleanly.
 
-Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install Windows desktop sticky notes app with click-through transparent mode, built-in timers, and scheduled reminders.
+Welcome to AirSlip! A lightweight, quiet, zero-install Windows desktop sticky notes app with Quick Capture, click-through transparent mode, built-in timers, and scheduled reminders.
 Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
 
 ------------------------------------------------------------
@@ -115,7 +117,7 @@ Right-click the tray icon or any note -> "History & Snapshots...":
 
 Right-click the tray icon or any note -> "Settings...":
 - Language: Defaults to your Windows language; switch anytime between English and Simplified Chinese (in Settings or tray menu) with immediate effect.
-- Global Hotkey: Defaults to Ctrl + Alt + P. You can **disable** it or click **Reset Default** in Settings; custom shortcuts **must include at least one of Ctrl, Alt, or Shift**.
+- Global Hotkeys: Defaults are Ctrl + Alt + P (toggle click-through on all notes) and Ctrl + Alt + N (open Quick Capture bar). Both can be disabled or reset to default in Settings; custom shortcuts must include at least one of Ctrl, Alt, or Shift, and the two enabled shortcuts cannot match.
 - Cloud Sync: Point "Data Storage & Cloud Sync Folder" to your OneDrive, Dropbox, or other sync folder, save, and restart. Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
 - Troubleshooting & Crash Logs: If you run into startup, saving, or sync-folder permission issues, click **"Settings -> Crash Logs"** to open the diagnostic log folder.
 
@@ -123,6 +125,7 @@ Right-click the tray icon or any note -> "Settings...":
 10. Keyboard Shortcuts
 ------------------------------------------------------------
 
+- Ctrl + Alt + N : Pop the Quick Capture bar anywhere (with live reminder parsing; customizable / disableable)
 - Ctrl + Alt + P : Toggle transparent click-through mode on all notes (customizable / disableable)
 - Enter          : Finish editing a task
 - Shift + Enter  : Insert a line break inside a task

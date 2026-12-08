@@ -26,7 +26,7 @@ public static class Program
             {
                 msg += Lang.T("\r\n\r\n已记录错误日志：\r\n", "\r\n\r\nError log saved to:\r\n") + logPath;
             }
-            MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(msg, Lang.T("浮笺 · AirSlip", "AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
 
         AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
@@ -86,12 +86,12 @@ public static class Program
                 catch (Exception ex)
                 {
                     string logPath = AppLogger.LogException("Startup fatal error", ex, null);
-                    string msg = Lang.T("无法打开便签：", "Failed to open Sticky Notes: ") + ex.Message;
+                    string msg = Lang.T("无法打开便签：", "Failed to open AirSlip: ") + ex.Message;
                     if (!string.IsNullOrEmpty(logPath))
                     {
                         msg += Lang.T("\r\n\r\n日志路径：", "\r\n\r\nLog path: ") + logPath;
                     }
-                    MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(msg, Lang.T("浮笺 · AirSlip", "AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
             }
@@ -308,10 +308,11 @@ public static class Program
             VerifyV210Theme(report);
             VerifyProductivityFeatures(report + ".prod.data", report);
             VerifyBilingualEnglish(report + ".en.data", report);
+            VerifyQuickCapture(report + ".qc.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -1725,7 +1726,7 @@ public static class Program
                     throw new InvalidOperationException("English DesktopNotes did not initialize cleanly.");
                 }
                 Paper p = app.Papers[0];
-                if (p.Text != "Desktop Sticky Notes" || p.TimerController.FormatModeLabel() != "Pomo")
+                if (p.Text != "AirSlip" || p.TimerController.FormatModeLabel() != "Pomo")
                 {
                     throw new InvalidOperationException("Paper English localization mismatch.");
                 }
@@ -1772,12 +1773,12 @@ public static class Program
 
                 // Verify live language switch Zh <-> En
                 app.ChangeLanguagePreference(Lang.ModeZh);
-                if (Lang.IsEnglish || p.Text != "桌面便签")
+                if (Lang.IsEnglish || p.Text != "浮笺 · AirSlip")
                 {
                     throw new InvalidOperationException("Live switch to Chinese failed.");
                 }
                 app.ChangeLanguagePreference(Lang.ModeEn);
-                if (!Lang.IsEnglish || p.Text != "Desktop Sticky Notes")
+                if (!Lang.IsEnglish || p.Text != "AirSlip")
                 {
                     throw new InvalidOperationException("Live switch back to English failed.");
                 }
@@ -1874,6 +1875,175 @@ public static class Program
                     }
                     dt.Close();
                 }
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyQuickCapture(string path, string reportPrefix)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        string settingsPath = path + ".settings.json";
+        if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        string archiveDir = Path.Combine(Path.GetDirectoryName(path), "history");
+        if (Directory.Exists(archiveDir)) Directory.Delete(archiveDir, true);
+
+        DateTime baseline = new DateTime(2026, 12, 8, 8, 15, 0, DateTimeKind.Local);
+        Lang.SetPreference(Lang.ModeZh);
+        try
+        {
+            QuickCaptureParseResult r1 = QuickCaptureParser.Parse("30分钟后 开会", baseline);
+            if (!r1.HasReminder || r1.CleanText != "开会" || r1.RemindAt != baseline.AddMinutes(30))
+            {
+                throw new InvalidOperationException("CN relative QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r2 = QuickCaptureParser.Parse("半小时后喝水", baseline);
+            if (!r2.HasReminder || r2.CleanText != "喝水" || r2.RemindAt != baseline.AddMinutes(30))
+            {
+                throw new InvalidOperationException("CN half-hour compact QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r3 = QuickCaptureParser.Parse("明天 9:00 交实验报告", baseline);
+            if (!r3.HasReminder || r3.CleanText != "交实验报告" || r3.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("CN day+time QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r4 = QuickCaptureParser.Parse("明天9点开会", baseline);
+            if (!r4.HasReminder || r4.CleanText != "开会" || r4.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("CN compact clock QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r5 = QuickCaptureParser.Parse("工作日 09:30 站会", baseline);
+            if (!r5.HasReminder || r5.CleanText != "站会" || r5.Repeat != ReminderSchedule.RepeatWeekdays)
+            {
+                throw new InvalidOperationException("CN recurring QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r6 = QuickCaptureParser.Parse("in 20m check build", baseline);
+            if (!r6.HasReminder || r6.CleanText != "check build" || r6.RemindAt != baseline.AddMinutes(20))
+            {
+                throw new InvalidOperationException("EN relative QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r7 = QuickCaptureParser.Parse("tomorrow 9am send email", baseline);
+            if (!r7.HasReminder || r7.CleanText != "send email" || r7.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("EN day+time QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r8 = QuickCaptureParser.Parse("daily 08:30 review", baseline);
+            if (!r8.HasReminder || r8.CleanText != "review" || r8.Repeat != ReminderSchedule.RepeatDaily)
+            {
+                throw new InvalidOperationException("EN recurring QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult rPlain = QuickCaptureParser.Parse("买2个苹果", baseline);
+            if (rPlain.HasReminder || rPlain.CleanText != "买2个苹果")
+            {
+                throw new InvalidOperationException("Plain text false-triggered reminder parser.");
+            }
+
+            NotesStore store = new NotesStore(path, settingsPath);
+            Note initNote = new Note();
+            initNote.color = "#fdfbd4";
+            initNote.title = "工作清单";
+            initNote.tasks = new List<TaskItem> { new TaskItem { text = "原有任务", done = false } };
+            NotesStore.EnsureMetadata(initNote);
+            store.Save(new List<Note> { initNote });
+
+            using (DesktopNotes app = new DesktopNotes(store, null, true))
+            {
+                // 1. Capture onto existing transparent note with reminder
+                Paper p = app.Papers[0];
+                p.SetClickThrough(true);
+                Application.DoEvents();
+
+                TaskItem captured = app.CaptureQuickTask(
+                    initNote.id,
+                    r3.CleanText,
+                    true,
+                    r3.RemindAt,
+                    r3.Repeat);
+                if (captured == null ||
+                    p.Data.tasks.Count != 2 ||
+                    p.Data.tasks[1].text != "交实验报告" ||
+                    string.IsNullOrEmpty(p.Data.tasks[1].remindAt) ||
+                    app.Settings.lastQuickCaptureNoteId != p.Data.id)
+                {
+                    throw new InvalidOperationException("CaptureQuickTask did not append task/reminder onto target note.");
+                }
+
+                // 2. Capture onto "+ New Note" (null id)
+                TaskItem createdTask = app.CaptureQuickTask(null, "新灵感记录", false, DateTime.MinValue, ReminderSchedule.RepeatNone);
+                if (createdTask == null || app.Papers.Count != 2 || app.Papers[1].Data.tasks[0].text != "新灵感记录")
+                {
+                    throw new InvalidOperationException("CaptureQuickTask did not create a new note when target id was null.");
+                }
+
+                // 3. Persist Quick Capture hotkey preferences via Settings
+                bool hkReg, qcReg;
+                app.ApplySettings(
+                    app.Settings.muteReminders,
+                    !app.Settings.hoverFadeDisabled,
+                    app.Settings.language,
+                    app.Settings.defaultColor,
+                    app.Settings.defaultFontFamily,
+                    true,
+                    app.Settings.hotkeyModifiers,
+                    app.Settings.hotkeyKey,
+                    false,
+                    (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                    (int)Keys.Q,
+                    app.Settings.customDataDir,
+                    out hkReg,
+                    out qcReg);
+
+                // 4. Render Light & Dark QuickCaptureForm previews
+                List<QuickCaptureTargetItem> targets = app.BuildQuickCaptureTargets();
+                using (QuickCaptureForm qfLight = new QuickCaptureForm(targets, initNote.id, null, null, true, false))
+                {
+                    qfLight.Show();
+                    qfLight.SetInputTextForTest("明天 9:00 交实验报告");
+                    Application.DoEvents();
+                    using (Bitmap qb = qfLight.RenderToBitmap())
+                    using (Bitmap qc = new Bitmap(qb.Width + 48, qb.Height + 48))
+                    using (Graphics qg = Graphics.FromImage(qc))
+                    {
+                        qg.Clear(Color.FromArgb(238, 241, 246));
+                        qg.DrawImageUnscaled(qb, 24, 24);
+                        qc.Save(reportPrefix + ".quick-capture-light.png", ImageFormat.Png);
+                    }
+                    qfLight.Close();
+                }
+
+                Lang.SetPreference(Lang.ModeEn);
+                using (QuickCaptureForm qfDark = new QuickCaptureForm(app.BuildQuickCaptureTargets(), initNote.id, null, null, true, true))
+                {
+                    qfDark.Show();
+                    qfDark.SetInputTextForTest("tomorrow 9am send email");
+                    Application.DoEvents();
+                    using (Bitmap qb = qfDark.RenderToBitmap())
+                    using (Bitmap qc = new Bitmap(qb.Width + 48, qb.Height + 48))
+                    using (Graphics qg = Graphics.FromImage(qc))
+                    {
+                        qg.Clear(Color.FromArgb(24, 27, 34));
+                        qg.DrawImageUnscaled(qb, 24, 24);
+                        qc.Save(reportPrefix + ".quick-capture-dark.png", ImageFormat.Png);
+                    }
+                    qfDark.Close();
+                }
+            }
+
+            AppSettings reloaded = store.ReadSettings();
+            if (!reloaded.quickCaptureDisabled || reloaded.quickCaptureKey != (int)Keys.Q)
+            {
+                throw new InvalidOperationException("Quick Capture hotkey settings did not persist cleanly.");
             }
         }
         finally

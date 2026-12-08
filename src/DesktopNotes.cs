@@ -74,11 +74,14 @@ public class DesktopNotes : ApplicationContext
     private readonly Control uiInvoker;
     private readonly RegisteredWaitHandle reopenRegistration;
     private readonly GlobalHotkeyWindow hotkeyWindow;
+    private readonly GlobalHotkeyWindow quickCaptureHotkeyWindow;
     private readonly EventHandler displaySettingsHandler;
 
     private AppSettings settings;
     private HistoryForm historyForm;
     private SettingsForm settingsForm;
+    private QuickCaptureForm quickCaptureForm;
+    private IntPtr quickCaptureReturnWindow;
     private bool overlayMode;
     private bool savePending;
     private int lastBadgeRefreshMinute = -1;
@@ -138,7 +141,7 @@ public class DesktopNotes : ApplicationContext
         BuildTrayMenu();
 
         tray = new NotifyIcon();
-        tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+        tray.Text = Lang.T("浮笺 · AirSlip", "AirSlip");
         tray.Icon = icon;
         tray.ContextMenuStrip = trayMenu;
         tray.Visible = !testing;
@@ -164,7 +167,14 @@ public class DesktopNotes : ApplicationContext
                 delegate { ToggleOverlayMode(); },
                 !settings.hotkeyDisabled,
                 (uint)settings.hotkeyModifiers,
-                (Keys)settings.hotkeyKey);
+                (Keys)settings.hotkeyKey,
+                GlobalHotkeyWindow.DefaultOverlayHotkeyId);
+            quickCaptureHotkeyWindow = new GlobalHotkeyWindow(
+                delegate { ShowQuickCapture(); },
+                !settings.quickCaptureDisabled,
+                (uint)settings.quickCaptureModifiers,
+                (Keys)settings.quickCaptureKey,
+                GlobalHotkeyWindow.QuickCaptureHotkeyId);
             reminderTimer.Start();
             startupCatchupTimer.Start();
         }
@@ -254,6 +264,164 @@ public class DesktopNotes : ApplicationContext
         get { return hotkeyWindow; }
     }
 
+    public GlobalHotkeyWindow QuickCaptureHotkeyWindow
+    {
+        get { return quickCaptureHotkeyWindow; }
+    }
+
+    public void MarkLastActiveNote(string noteId)
+    {
+        if (string.IsNullOrWhiteSpace(noteId) || string.Equals(settings.lastQuickCaptureNoteId, noteId, StringComparison.Ordinal))
+        {
+            return;
+        }
+        settings.lastQuickCaptureNoteId = noteId;
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch
+        {
+        }
+    }
+
+    public List<QuickCaptureTargetItem> BuildQuickCaptureTargets()
+    {
+        List<QuickCaptureTargetItem> list = new List<QuickCaptureTargetItem>();
+        for (int i = 0; i < papers.Count; i++)
+        {
+            Note n = papers[i].Data;
+            if (n == null || n.closed)
+            {
+                continue;
+            }
+            string name = n.title != null ? n.title.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(name) && n.tasks != null)
+            {
+                for (int t = 0; t < n.tasks.Count; t++)
+                {
+                    if (!string.IsNullOrWhiteSpace(n.tasks[t].text))
+                    {
+                        string raw = n.tasks[t].text.Trim().Replace("\r\n", " ").Replace("\n", " ");
+                        name = raw.Length > 14 ? raw.Substring(0, 14) + "…" : raw;
+                        break;
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(name))
+            {
+                name = GetColorDisplayName(n.color) + Lang.T("便签", " Note");
+            }
+            QuickCaptureTargetItem item = new QuickCaptureTargetItem();
+            item.NoteId = n.id;
+            item.DisplayName = name;
+            list.Add(item);
+        }
+        return list;
+    }
+
+    public void ShowQuickCapture()
+    {
+        IntPtr prevFg = NoteOverlay.GetForegroundWindow();
+        if (prevFg != IntPtr.Zero && !IsAppManagedWindow(prevFg))
+        {
+            quickCaptureReturnWindow = prevFg;
+        }
+        else if (quickCaptureForm == null || quickCaptureForm.IsDisposed)
+        {
+            quickCaptureReturnWindow = IntPtr.Zero;
+        }
+
+        if (quickCaptureForm != null && !quickCaptureForm.IsDisposed)
+        {
+            quickCaptureForm.FocusInputFromHotkey();
+            return;
+        }
+
+        quickCaptureForm = new QuickCaptureForm(
+            BuildQuickCaptureTargets(),
+            settings.lastQuickCaptureNoteId,
+            delegate(string targetId, string text, bool hasReminder, DateTime remindAt, string repeat)
+            {
+                CaptureQuickTask(targetId, text, hasReminder, remindAt, repeat);
+                RestoreQuickCaptureFocus();
+            },
+            delegate
+            {
+                quickCaptureForm = null;
+                RestoreQuickCaptureFocus();
+            },
+            testingMode);
+        quickCaptureForm.Show();
+        quickCaptureForm.Activate();
+    }
+
+    private bool IsAppManagedWindow(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return false;
+        if (quickCaptureForm != null && !quickCaptureForm.IsDisposed && quickCaptureForm.Handle == handle) return true;
+        for (int i = 0; i < papers.Count; i++)
+        {
+            if (papers[i].Handle == handle || papers[i].Overlay.IsOverlayWindow(handle))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void RestoreQuickCaptureFocus()
+    {
+        IntPtr target = quickCaptureReturnWindow;
+        quickCaptureReturnWindow = IntPtr.Zero;
+        if (!testingMode && target != IntPtr.Zero && !IsAppManagedWindow(target))
+        {
+            NoteOverlay.SetForegroundWindow(target);
+        }
+    }
+
+    public TaskItem CaptureQuickTask(
+        string targetNoteId,
+        string text,
+        bool hasReminder,
+        DateTime remindAt,
+        string repeat)
+    {
+        Paper targetPaper = null;
+        if (!string.IsNullOrEmpty(targetNoteId))
+        {
+            for (int i = 0; i < papers.Count; i++)
+            {
+                if (!papers[i].Data.closed && string.Equals(papers[i].Data.id, targetNoteId, StringComparison.Ordinal))
+                {
+                    targetPaper = papers[i];
+                    break;
+                }
+            }
+        }
+
+        if (targetPaper == null)
+        {
+            targetPaper = Add(settings.defaultColor);
+        }
+
+        if (targetPaper == null)
+        {
+            return null;
+        }
+
+        settings.lastQuickCaptureNoteId = targetPaper.Data.id;
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch
+        {
+        }
+
+        return targetPaper.AppendTaskDirect(text, hasReminder ? (DateTime?)remindAt : null, repeat);
+    }
+
     private static Icon LoadApplicationIcon()
     {
         try
@@ -314,6 +482,7 @@ public class DesktopNotes : ApplicationContext
     private void BuildTrayMenu()
     {
         trayMenu.Items.Clear();
+        trayMenu.Items.Add(Lang.T("极速速记...", "Quick Capture..."), null, delegate { ShowQuickCapture(); });
         trayMenu.Items.Add(Lang.T("立即归档", "Archive Now"), null, delegate { ArchiveNow(); });
         trayMenu.Items.Add(Lang.T("历史便签...", "History && Snapshots..."), null, delegate { ShowHistoryWindow(); });
         trayMenu.Items.Add(ColorChoices(Lang.T("新建便签", "New Note"), delegate(string color) { Add(color); }));
@@ -394,7 +563,7 @@ public class DesktopNotes : ApplicationContext
     {
         if (tray != null)
         {
-            tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+            tray.Text = Lang.T("浮笺 · AirSlip", "AirSlip");
         }
         BuildTrayMenu();
         for (int i = 0; i < papers.Count; i++)
@@ -426,7 +595,7 @@ public class DesktopNotes : ApplicationContext
         {
             MessageBox.Show(
                 Lang.T("无法修改开机自启设置：", "Could not update startup setting: ") + err,
-                Lang.T("桌面便签", "Desktop Sticky Notes"),
+                Lang.T("浮笺 · AirSlip", "AirSlip"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -451,23 +620,29 @@ public class DesktopNotes : ApplicationContext
         string hotkeyText = (!settings.hotkeyDisabled)
             ? GlobalHotkeyWindow.FormatHotkey((uint)settings.hotkeyModifiers, (Keys)settings.hotkeyKey)
             : Lang.T("已禁用", "Disabled");
+        string qcHotkeyText = (!settings.quickCaptureDisabled)
+            ? GlobalHotkeyWindow.FormatHotkey((uint)settings.quickCaptureModifiers, (Keys)settings.quickCaptureKey)
+            : Lang.T("已禁用", "Disabled");
         string info = string.Format(
             Lang.T(
-                "桌面便签 v2.11b\r\n\r\n"
+                "浮笺 · AirSlip v3.0.0-alpha.1\r\n\r\n"
                 + "当前数据目录：\r\n{0}\r\n\r\n"
                 + "全局透明穿透快捷键：{1}\r\n"
+                + "全局极速速记快捷键：{2}\r\n"
                 + "行内排序快捷键：Alt + ↑ / ↓\r\n"
                 + "误删待办撤销：Ctrl + Z\r\n\r\n"
                 + "数据默认保存在本机。选择网盘目录后，便签和归档由网盘客户端同步。",
-                "Desktop Sticky Notes v2.11b\r\n\r\n"
+                "AirSlip v3.0.0-alpha.1\r\n\r\n"
                 + "Data Folder:\r\n{0}\r\n\r\n"
                 + "Global Transparent Hotkey: {1}\r\n"
+                + "Quick Capture Hotkey: {2}\r\n"
                 + "Reorder Task: Alt + Up / Down\r\n"
                 + "Undo Task Delete: Ctrl + Z\r\n\r\n"
                 + "Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client."),
             Path.GetDirectoryName(store.FilePath),
-            hotkeyText);
-        MessageBox.Show(info, Lang.T("关于桌面便签", "About Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            hotkeyText,
+            qcHotkeyText);
+        MessageBox.Show(info, Lang.T("关于 浮笺 · AirSlip", "About AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     public void ApplySettings(
@@ -529,6 +704,40 @@ public class DesktopNotes : ApplicationContext
         string customDataDir,
         out bool hotkeyRegistered)
     {
+        bool unusedQcReg;
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            languagePref,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            !settings.quickCaptureDisabled,
+            settings.quickCaptureModifiers,
+            settings.quickCaptureKey,
+            customDataDir,
+            out hotkeyRegistered,
+            out unusedQcReg);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        bool quickCaptureEnabled,
+        int quickCaptureMods,
+        int quickCaptureKeyVal,
+        string customDataDir,
+        out bool hotkeyRegistered,
+        out bool quickCaptureRegistered)
+    {
         bool prevEnglish = Lang.IsEnglish;
         string prevPref = Lang.CurrentPreference;
 
@@ -540,6 +749,9 @@ public class DesktopNotes : ApplicationContext
         settings.hotkeyDisabled = !hotkeyEnabled;
         settings.hotkeyModifiers = hotkeyMods;
         settings.hotkeyKey = hotkeyKey;
+        settings.quickCaptureDisabled = !quickCaptureEnabled;
+        settings.quickCaptureModifiers = quickCaptureMods;
+        settings.quickCaptureKey = quickCaptureKeyVal;
         settings.customDataDir = customDataDir;
         NotesStore.NormalizeSettings(settings);
 
@@ -557,6 +769,14 @@ public class DesktopNotes : ApplicationContext
                 !settings.hotkeyDisabled,
                 (uint)settings.hotkeyModifiers,
                 (Keys)settings.hotkeyKey);
+        }
+        quickCaptureRegistered = true;
+        if (quickCaptureHotkeyWindow != null)
+        {
+            quickCaptureRegistered = quickCaptureHotkeyWindow.Reconfigure(
+                !settings.quickCaptureDisabled,
+                (uint)settings.quickCaptureModifiers,
+                (Keys)settings.quickCaptureKey);
         }
         RefreshOverlayMenu();
 
@@ -1595,6 +1815,14 @@ public class DesktopNotes : ApplicationContext
             if (hotkeyWindow != null)
             {
                 hotkeyWindow.Dispose();
+            }
+            if (quickCaptureHotkeyWindow != null)
+            {
+                quickCaptureHotkeyWindow.Dispose();
+            }
+            if (quickCaptureForm != null && !quickCaptureForm.IsDisposed)
+            {
+                quickCaptureForm.Dispose();
             }
             if (historyForm != null && !historyForm.IsDisposed)
             {

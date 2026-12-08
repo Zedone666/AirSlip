@@ -200,6 +200,10 @@ public class AppSettings
     private string customDataDirField;
     private bool hoverFadeDisabledField;
     private string languageField;
+    private bool quickCaptureDisabledField;
+    private int quickCaptureModifiersField;
+    private int quickCaptureKeyField;
+    private string lastQuickCaptureNoteIdField;
 
     public bool muteReminders
     {
@@ -253,6 +257,30 @@ public class AppSettings
     {
         get { return languageField; }
         set { languageField = value; }
+    }
+
+    public bool quickCaptureDisabled
+    {
+        get { return quickCaptureDisabledField; }
+        set { quickCaptureDisabledField = value; }
+    }
+
+    public int quickCaptureModifiers
+    {
+        get { return quickCaptureModifiersField; }
+        set { quickCaptureModifiersField = value; }
+    }
+
+    public int quickCaptureKey
+    {
+        get { return quickCaptureKeyField; }
+        set { quickCaptureKeyField = value; }
+    }
+
+    public string lastQuickCaptureNoteId
+    {
+        get { return lastQuickCaptureNoteIdField; }
+        set { lastQuickCaptureNoteIdField = value; }
     }
 }
 

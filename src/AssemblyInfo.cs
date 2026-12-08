@@ -1,10 +1,10 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyTitle("Sticky Notes · 桌面便签")]
-[assembly: AssemblyProduct("Sticky Notes · 桌面便签")]
-[assembly: AssemblyDescription("Lightweight desktop sticky notes with click-through & bilingual UI")]
-[assembly: AssemblyVersion("2.11.1.0")]
-[assembly: AssemblyFileVersion("2.11.1.0")]
-[assembly: AssemblyInformationalVersion("2.11b")]
+[assembly: AssemblyTitle("AirSlip · 浮笺")]
+[assembly: AssemblyProduct("AirSlip · 浮笺")]
+[assembly: AssemblyDescription("Lightweight desktop sticky notes with click-through, quick capture & bilingual UI")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0-alpha.1")]
 [assembly: ComVisible(false)]

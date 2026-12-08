@@ -82,6 +82,26 @@ public class NotesStore
             s.customDataDir = s.customDataDir.Trim();
         }
         s.language = Lang.NormalizePreference(s.language);
+        if (s.quickCaptureModifiers <= 0 || (s.quickCaptureModifiers & 0x07) == 0)
+        {
+            s.quickCaptureModifiers = (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT);
+        }
+        else
+        {
+            s.quickCaptureModifiers = s.quickCaptureModifiers & 0x07;
+        }
+        if (s.quickCaptureKey <= 0 || s.quickCaptureKey > 255)
+        {
+            s.quickCaptureKey = (int)System.Windows.Forms.Keys.N;
+        }
+        if (string.IsNullOrWhiteSpace(s.lastQuickCaptureNoteId))
+        {
+            s.lastQuickCaptureNoteId = null;
+        }
+        else
+        {
+            s.lastQuickCaptureNoteId = s.lastQuickCaptureNoteId.Trim();
+        }
     }
 
     public AppSettings ReadSettings()

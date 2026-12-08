@@ -91,11 +91,12 @@ public class Paper : Form
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw,
             true);
-        Text = "桌面便签";
+        Text = "浮笺 · AirSlip";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         TopMost = note.pinned;
+        Activated += delegate { app.MarkLastActiveNote(Data.id); };
 
         tasks = new Panel();
         tasks.AutoScroll = true;
@@ -457,7 +458,7 @@ public class Paper : Form
 
     private void ApplyLocalizedStaticUi()
     {
-        Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+        Text = Lang.T("浮笺 · AirSlip", "AirSlip");
         blank.Text = Lang.T("双击添加待办", "Double-click to add a task");
         undoActionBtn.Text = Lang.T("撤销 (Ctrl+Z)", "Undo (Ctrl+Z)");
 
@@ -2012,6 +2013,36 @@ public class Paper : Form
         edit.Focus();
         tasks.ScrollControlIntoView(row);
         return edit;
+    }
+
+    public TaskItem AppendTaskDirect(string text, DateTime? remindAt, string repeat)
+    {
+        if (Data.collapsed)
+        {
+            SetCollapsed(false);
+        }
+        TaskItem task = new TaskItem();
+        task.text = text == null ? string.Empty : text.Trim();
+        if (remindAt.HasValue)
+        {
+            task.remindAt = ReminderSchedule.FormatIso(remindAt.Value);
+            task.remindRepeat = ReminderSchedule.NormalizeRepeat(repeat);
+        }
+        int insertIndex = Data.tasks.Count;
+        TextBox edit = AddRow(task, insertIndex);
+        Control row = edit.Parent;
+        Data.tasks.Add(task);
+        blank.Hide();
+        RelayoutRows(true);
+        RefreshTitleUi();
+        tasks.ScrollControlIntoView(row);
+        if (ClickThrough && NoteVisible)
+        {
+            ShowNote(true);
+        }
+        app.MarkLastActiveNote(Data.id);
+        app.Save();
+        return task;
     }
 
     public void DeleteTaskAt(int index)
