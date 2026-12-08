@@ -8,9 +8,19 @@
 
 ---
 
-## 版本分支说明
+## 界面预览
 
-- **`v2.11b`**（当前最新，[GitHub Releases](https://github.com/Zedone666/Stickers/releases) / Tag `v2.11b`）
+![桌面便签主界面与提醒卡片预览](docs/screenshots/preview-main.png)
+
+![透明穿透模式与浅深色背景实时感知](docs/screenshots/preview-overlay.png)
+
+---
+
+## 下载与使用
+
+前往 **[GitHub Releases 下载页面](https://github.com/Zedone666/Stickers/releases)** 下载最新版本压缩包 `StickyNotes-Windows.zip`（内含 `StickyNotes.exe` 及中英文说明书），解压即可双击运行，无需安装。
+
+- **`v2.11b`**（推荐最新，[Releases](https://github.com/Zedone666/Stickers/releases) / Tag `v2.11b`）
   在 `v2.11` 双语版基础上加入 iOS 风格动态动效：透明穿透模式下鼠标悬停时平滑淡出并轻缩至 `96%` 景深，移开后以 `420ms` 临界阻尼弹簧曲线柔和浮回原尺寸；提醒卡片采用轻柔上浮淡入与微升淡出动画。
 - **`v2.11.0.0`**（静态稳态版，Tag `v2.11.0.0`）
   完整简体中文 / English 双语版，保留原大小固定的淡入淡出过渡。
@@ -82,3 +92,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1" -Package
 Start-Process -FilePath ".\StickyNotes.exe" -ArgumentList "--verify","verify_report.txt" -Wait -PassThru
 Get-Content ".\verify_report.txt"
 ```
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

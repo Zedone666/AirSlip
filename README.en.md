@@ -8,9 +8,19 @@ A lightweight, quiet, zero-install desktop sticky notes app for Windows (single 
 
 ---
 
-## Version Highlights
+## Screenshots
 
-- **`v2.11b`** (Latest, Tag `v2.11b`)
+![Desktop Sticky Notes & Reminder Cards Preview](docs/screenshots/preview-main.png)
+
+![Transparent Click-Through Mode & Light/Dark Adaptation](docs/screenshots/preview-overlay.png)
+
+---
+
+## Download
+
+Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both English / Chinese manuals) from **[GitHub Releases](https://github.com/Zedone666/Stickers/releases)**, unzip anywhere, and double-click to run—no installation required.
+
+- **`v2.11b`** (Latest, [Releases](https://github.com/Zedone666/Stickers/releases) / Tag `v2.11b`)
   Builds on `v2.11` with iOS-style critically damped spring motion: hovering over a click-through note softly scales it to `96%` depth and fades it out, then floats back to `100%` over `420ms` when your cursor leaves; reminder toast cards enter and dismiss with a gentle vertical slide + fade.
 - **`v2.11.0.0`** (Tag `v2.11.0.0`)
   Full Simplified Chinese / English bilingual edition without depth micro-scale motion.
@@ -82,3 +92,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\build.ps1" -Package
 Start-Process -FilePath ".\StickyNotes.exe" -ArgumentList "--verify","verify_report.txt" -Wait -PassThru
 Get-Content ".\verify_report.txt"
 ```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
