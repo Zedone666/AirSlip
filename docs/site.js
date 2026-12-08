@@ -14,7 +14,7 @@ const translations = [
 
 function setLanguage(english) {
   document.documentElement.lang = english ? 'en' : 'zh-Hans';
-  document.title = english ? 'StickyNotes · Desktop notes for Windows' : 'StickyNotes · Windows 桌面便签';
+  document.title = english ? 'AirSlip · Desktop notes for Windows' : '浮笺 · AirSlip · Windows 桌面便签';
   languageButton.textContent = english ? '简体中文' : 'English';
   languageButton.lang = english ? 'zh-Hans' : 'en';
 
