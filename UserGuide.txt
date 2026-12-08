@@ -3,10 +3,11 @@ Version: 2.11b (2.11.1.0 · Windows · English / 简体中文)
 
 Note: v2.11b builds on v2.11 with iOS-style spring motion—hovering a click-through note softly scales it to 96% depth and floats it back over 420ms, and reminder toasts enter and dismiss with a gentle vertical slide + fade.
 
-Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install desktop sticky notes app with click-through transparent mode, built-in timers, and scheduled reminders. All of your notes stay strictly on your own PC—no accounts, no internet required.
+Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install Windows desktop sticky notes app with click-through transparent mode, built-in timers, and scheduled reminders.
+Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
 
 ------------------------------------------------------------
-1. Getting Started & Exiting
+1. Getting Started, Tray Controls & Exiting
 ------------------------------------------------------------
 
 1. Launch the App
@@ -14,16 +15,29 @@ Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install desktop stic
    On your first launch, a soft yellow sticky note will appear on your desktop.
 
 2. System Tray Icon
-   While running, look for the small yellow sticky-note icon near the clock in the bottom-right taskbar (click the "^" arrow if hidden).
-   - Double-click the tray icon: bring all active notes to the front.
-   - Right-click the tray icon: create a new note, browse History & Snapshots, mute reminders, switch language (English / 简体中文), open Settings, or Exit.
+   Look for the small yellow sticky-note icon near the clock in the bottom-right taskbar (click the "^" arrow if hidden).
+   - Double-click the tray icon: brings back active (unclosed) notes that are minimized or covered by other windows.
+     Note: Notes closed with "×" are NOT reopened by double-clicking the tray icon—use "Tray menu -> Reopen Closed Notes" or "History & Snapshots -> Closed Notes" to bring them back.
+   - Right-click tray menu actions:
+     * "Archive Now": manually save a point-in-time snapshot right away.
+     * "Show All" / "Hide All": batch show or hide all unclosed notes.
+     * "Reopen Closed Notes": reopen notes previously closed with "×" in one batch.
+     * "Import Notes...": import legacy backups or cloud conflict ".json" files.
+     * "History & Snapshots...", "New Note", "Transparent Mode (All Notes)", "Mute Reminders", "Launch at Startup", "Settings...", "Language (语言)", "About...", "Exit".
 
-3. Closing a Note vs. Exiting the App
-   Clicking "×" on a sticky note hides that single note into History while keeping the app running in the background so your reminders still fire on time.
-   To completely quit the app (or before replacing it with a newer version), right-click the tray icon and choose "Exit".
+3. Completely Exiting the App
+   Clicking "×" on a sticky note only puts that note away—it does not quit the program. To completely exit (or before replacing the exe with a newer version), right-click the tray icon and choose "Exit".
 
 ------------------------------------------------------------
-2. Tasks, Titles, Folding & Cleanup
+2. Minimize vs. Close ("×") vs. Delete Note
+------------------------------------------------------------
+
+- Minimize (top-right "—"): Temporarily hides the note window; the built-in timer keeps running. Double-click the tray icon or click "Show All" to bring it back.
+- Close (top-right "×"): Moves the note into "History & Snapshots -> Closed Notes" and pauses its built-in timer, while scheduled task reminders continue running in the background. Reopen individually from History or in batch from "Tray menu -> Reopen Closed Notes".
+- Right-click -> "Delete Note": Permanently removes the note from your current list after confirmation. The app archives a backup snapshot before deleting, so you can still recover it from "History & Snapshots -> Snapshots" if needed.
+
+------------------------------------------------------------
+3. Tasks, Auto-Height, Titles & Cleanup
 ------------------------------------------------------------
 
 - New Note: Right-click any note or the tray icon, choose "New Note", and pick a color (Yellow, Peach, Green, Mint, Lavender, Pink).
@@ -31,107 +45,86 @@ Welcome to Desktop Sticky Notes! A lightweight, quiet, zero-install desktop stic
   * Press Enter to finish editing;
   * Press Shift + Enter to add a new line inside the same task;
   * Clearing all text in a task removes the empty row automatically when you click away.
+- Auto-Height & Scrolling: Notes automatically grow taller as tasks are added. Once a note reaches the work-area height limit of your screen, the task list scrolls cleanly instead of overflowing off-screen.
 - Complete a Task: Click the rounded checkbox on the left; completed tasks get a strikethrough without jumping out of place.
 - Reorder Tasks: Hover over a task and drag the small dots on the left up or down, or press Alt + Up / Down while editing.
-- Delete & Undo: Hover over a task and click the "×" on the right. A 6-second Undo bar appears at the bottom—click "Undo" or press Ctrl + Z to bring it right back (including its reminder).
+- Delete & Undo: Hover over a task and click "×" on the right. A 6-second Undo bar appears at the bottom—click "Undo" or press Ctrl + Z to restore it (including its reminder).
 - Optional Title & Fold into Strip:
-  * Set a Title: Right-click -> "Set Title..." to add a title at the top-left (completely hidden when left blank). Double-click an existing title to rename it.
-  * Quick Collapse: Double-click the empty top bar (or right-click -> "Collapse Note") to fold the note into a compact strip showing the title and progress (e.g., 2/4). Double-click the top bar again to expand.
-- Organize & Copy: Right-click -> "Organize Tasks" to:
-  * Move Completed to Bottom;
-  * Clear Completed Tasks (with 6-second Undo / Ctrl + Z batch restore);
-  * Copy as Markdown Checklist (ready to paste into chat or note apps).
+  * Set Title: Right-click -> "Set Title..." to show a title at the top-left (hidden when blank). Double-click an existing title to rename it.
+  * Quick Collapse: Double-click the empty top bar (or right-click -> "Collapse Note") to fold the note into a compact strip showing title and progress (e.g., 2/4). Double-click the top bar again to expand.
+- Organize & Export: Right-click -> "Organize Tasks" for "Move Completed to Bottom", "Clear Completed Tasks" (with 6-second Undo / Ctrl + Z), and "Copy as Markdown Checklist".
 
 ------------------------------------------------------------
-3. Moving, Resizing & Multi-Monitor Safety
+4. Moving, Resizing & Multi-Monitor Safety
 ------------------------------------------------------------
 
 - Move: Drag the top bar or any empty space on a note.
-- Resize Width: Move the cursor to the right edge until the horizontal resize arrow appears, then drag wider or narrower.
+- Resize Width: Drag the right edge of any note wider or narrower.
 - Colors & Fonts: Right-click any note to customize its color or font individually.
-- Multi-Monitor Friendly: If you unplug an external monitor, notes left on the secondary display automatically slide back onto your main screen.
-
-------------------------------------------------------------
-4. Top-Right Buttons on Each Note
-------------------------------------------------------------
-
-From left to right:
-1. Transparent Mode (arrow icon): Float the note transparently on top while letting mouse clicks and scrolling pass straight through to the app underneath.
-2. Always on Top (lock icon): Keep this note pinned above other windows.
-3. Minimize (—): Temporarily hide the note; double-click the tray icon to show all notes again.
-4. Close (×): Put the note away and save it in "History & Snapshots" so you can bring it back anytime.
+- Multi-Monitor Friendly: Unplugging a secondary monitor automatically slides off-screen notes back onto your main display.
 
 ------------------------------------------------------------
 5. Transparent Click-Through Mode
 ------------------------------------------------------------
 
-Great for reading, coding, or watching lectures while keeping your checklist in view without blocking clicks or scrolling.
-
-- Turn On: Click the top-right transparent icon on a single note, or press Ctrl + Alt + P to toggle all notes at once.
-- Return to Editing: Click the small arrow kept at the top-right corner of the transparent note, or press Ctrl + Alt + P again.
-- Clear When Reading, Auto-Fade When Working:
-  * When your mouse is away, the note stays crisp in its original pastel color so you can read it at a glance.
-  * When you move your mouse onto the note to work in the window underneath, it smoothly fades out of the way—then fades back in once you move away.
-  * Hover directly over the top-right arrow and it lights up right away so you can easily click to exit.
+- Turn On / Exit: Click the top-right transparent icon on a single note, or press Ctrl + Alt + P to toggle all notes.
+- Click Boundaries (Important): While transparent, **the note body is click-through** (mouse clicks and scrolling pass to the window underneath), while **the top-right exit arrow ("→") stays clickable**. To open a note's right-click context menu (including opacity or style options), exit transparent mode first.
+- Hover Auto-Fade & iOS Depth Micro-Scale (v2.11b):
+  * When your mouse is away, the note stays crisp in its original pastel color.
+  * When you move your mouse over the note to interact underneath, it gently scales down to 96% depth and fades out while adapting to light or dark backgrounds (light bg keeps dim dark ink; dark bg switches to subtle light ink with a soft silver rounded border).
+  * Moving your mouse away floats the note back to 100% scale over a smooth 420ms spring curve. Hovering directly over "→" lights it up immediately for easy clicking.
   * Prefer fixed opacity? Uncheck "Auto-fade on mouse hover in transparent mode" in Settings.
-- Smart Light & Dark Adaptation:
-  * While hovered over a dark app or video, the faded note automatically switches to soft light text with a subtle silver rounded border so you never lose track of it—even as you Alt+Tab between light and dark windows.
-  * Right-click any note to adjust idle "Overlay Opacity" (34% / 55% / 75% Default / 88%) or switch "Overlay Style" (Auto / Pastel Paper / Dark Glass).
+- Opacity Percentage Direction: Right-click a note (after exiting transparent mode) -> "Overlay Opacity" (34% / 55% / 75% Default / 88%). **Higher percentages mean more opaque (less see-through)**. You can also switch "Overlay Style" (Auto / Pastel Paper / Dark Glass).
 
 ------------------------------------------------------------
 6. Built-In Timer (Countdown / Pomodoro / Stopwatch)
 ------------------------------------------------------------
 
-Hidden by default so your notes stay clean and uncluttered.
-
-- Open / Hide: Hover over the top bar to reveal the small stopwatch icon on the top-left (or right-click -> "Show Timer Bar").
-- Switch Modes: Click the mode button on the left of the timer pill:
-  1. Countdown: Quick 5 / 15 / 25 / 45 min presets or any custom duration; pops up a card when time is up with a one-click "+5 Min" button.
-  2. Pomodoro Cycle: Alternates focus (25 min) and break (5 min) automatically (customizable), with gentle reminders between phases.
-  3. Stopwatch: Counts upward from 00:00.
-- Live Sync in Transparent Mode: Whenever the timer is open or running, the readout updates every second at the top-left of the transparent note.
+- Open / Hide: Hover over the top bar to reveal the top-left stopwatch icon (or right-click -> "Show Timer Bar").
+- Controls & Modes:
+  * The timer bar provides **"Start / Pause"** and **"Reset"** buttons.
+  * Click the mode button on the left to switch between Countdown, Pomodoro, and Stopwatch. Note: picking a quick countdown preset (5 / 15 / 25 / 45 min) only sets the duration—you still need to click **"Start"** to begin counting down.
+  * Countdown completion offers a "+5 Min" button; Pomodoro alternates Focus (25 min) and Break (5 min) automatically (customizable), with pause/skip actions.
+  * When the timer bar is open or running, the readout updates every second at the top-left of the transparent note.
 
 ------------------------------------------------------------
 7. Scheduled Task Reminders
 ------------------------------------------------------------
 
-- Set a Reminder: Hover over any task and click the small alarm clock icon on the right (or click the time label underneath to edit/clear it).
-- Quick Presets: "+10 min", "+30 min", "+1 hour", "Next hour", "9 AM tmrw", or pick any date and time.
-- Repeat Rules: Once, Daily, Weekdays (Mon–Fri), or Weekly.
-- Gentle Notifications:
-  * A rounded card slides into the bottom-right corner matching your Windows Light/Dark theme without stealing focus from typing or games;
-  * Act directly from the card: "Got it", "Snooze 5m", or "Mark Done".
-- Thoughtful Details:
-  * Checking off a task early cancels its reminder automatically;
-  * Missed a reminder while your PC was off? Reminders missed within the past 24 hours are caught up next time you start the app;
-  * Right-click the tray icon -> "Mute Reminders" to silence notification sounds.
+- Set a Reminder: Hover over any task and click the alarm clock icon on the right (or click the time label underneath to edit/clear).
+- Quick Presets & Repeat Rules: "+10 min", "+30 min", "+1 hour", "Next hour", "9 AM tmrw", or custom date/time; Once, Daily, Weekdays (Mon–Fri), or Weekly.
+- Gentle Notifications: A rounded card slides smoothly into the bottom-right corner matching your Windows Light/Dark theme without stealing focus, with "Got it", "Snooze 5m", and "Mark Done". Toggle "Mute Reminders" from the tray menu.
+- Reminder Rules & Boundaries:
+  * Completed tasks: **Tasks do not fire reminders while checked/completed**, while their reminder schedule stays saved. Unchecking a task allows eligible reminders to trigger again.
+  * "Snooze 5m" & 24-hour catch-up: For repeating reminders, clicking **"Snooze 5m" only applies during the current app session**—exiting the app does not replay that one-off snooze later, while the regular repeat schedule stays intact. Regular reminders missed while the app was closed are caught up once on next launch if missed within the past 24 hours.
 
 ------------------------------------------------------------
-8. History & Snapshots
+8. History, Backups, Snapshots & Import
 ------------------------------------------------------------
 
 Right-click the tray icon or any note -> "History & Snapshots...":
-- Closed Notes: View notes closed with "×" and restore them one by one, copy their text, or delete permanently.
-- Snapshots: Automatic point-in-time backups saved whenever you finish editing. Preview any snapshot and restore a note as a new copy or overwrite the current one.
-- Search: Filter quickly by keyword, note title, or color name.
+- Closed Notes: View notes closed with "×" and Put Back, Copy Text, or Delete Permanently.
+- Snapshots: Automatic point-in-time backups are created about 3 seconds after edits, or manually via **"Archive Now"** (available both in the tray menu and at the bottom of History & Snapshots, alongside **"Open Folder"** and **"Refresh"**).
+- Restore Prompt Behavior: When restoring a note from Snapshots, **the "Restore as New Note" / "Overwrite Current" prompt only appears if a note with the same ID already exists in your current note list** (choosing Overwrite archives current data first). If not currently present, the note is restored directly.
+- Default Data Folder & Manual Backup: Stored by default in `%LOCALAPPDATA%\DesktopStickyNotes`. Open it anytime via **"Settings -> Open Folder"** to back up `notes.json` (active & closed notes) and the `history` folder (snapshots).
+- Import Legacy / Conflict Notes: Available via **"Tray menu -> Import Notes..."**. Accepts `.json` backup files and cloud-sync conflict copies (archives current data before importing). **Identical notes are skipped automatically; if the same note ID has edited content, a separate copy is created** without overwriting your current note.
 
 ------------------------------------------------------------
-9. Settings, Language & Cloud Sync
+9. Settings, Hotkeys & Troubleshooting
 ------------------------------------------------------------
 
 Right-click the tray icon or any note -> "Settings...":
-- Language: Defaults to your Windows language, and can be switched anytime between English and Simplified Chinese (also available from the tray menu) with immediate effect.
-- Launch at Startup: Start automatically when you sign into Windows.
-- Default Appearance: Choose default color and font for new notes.
-- Custom Hotkey: Replace Ctrl + Alt + P with any shortcut you prefer.
-- Cloud Sync Across PCs: Point "Data Storage & Cloud Sync Folder" to your OneDrive, Dropbox, or iCloud folder, save, and restart to keep notes synced across computers.
+- Language: Defaults to your Windows language; switch anytime between English and Simplified Chinese (in Settings or tray menu) with immediate effect.
+- Global Hotkey: Defaults to Ctrl + Alt + P. You can **disable** it or click **Reset Default** in Settings; custom shortcuts **must include at least one of Ctrl, Alt, or Shift**.
+- Cloud Sync: Point "Data Storage & Cloud Sync Folder" to your OneDrive, Dropbox, or other sync folder, save, and restart. Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
+- Troubleshooting & Crash Logs: If you run into startup, saving, or sync-folder permission issues, click **"Settings -> Crash Logs"** to open the diagnostic log folder.
 
 ------------------------------------------------------------
 10. Keyboard Shortcuts
 ------------------------------------------------------------
 
-- Ctrl + Alt + P : Toggle transparent mode on all notes (customizable)
+- Ctrl + Alt + P : Toggle transparent click-through mode on all notes (customizable / disableable)
 - Enter          : Finish editing a task
 - Shift + Enter  : Insert a line break inside a task
 - Alt + Up / Down: Move the active task up or down
-- Ctrl + Z       : Undo the last task deletion or completed-task cleanup
+- Ctrl + Z       : Undo the last task deletion or completed-task batch cleanup

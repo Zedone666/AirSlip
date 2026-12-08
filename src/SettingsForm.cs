@@ -306,7 +306,7 @@ public class SettingsForm : Form
         y += S(12);
 
         Label versionLbl = new Label();
-        versionLbl.Text = Lang.T("桌面便签 v2.11.0.0", "Desktop Sticky Notes v2.11.0.0");
+        versionLbl.Text = Lang.T("桌面便签 v2.11b", "Desktop Sticky Notes v2.11b");
         versionLbl.Font = hintFont;
         versionLbl.ForeColor = Color.FromArgb(124, 118, 110);
         versionLbl.TextAlign = ContentAlignment.MiddleLeft;

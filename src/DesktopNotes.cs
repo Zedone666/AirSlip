@@ -453,18 +453,18 @@ public class DesktopNotes : ApplicationContext
             : Lang.T("已禁用", "Disabled");
         string info = string.Format(
             Lang.T(
-                "桌面便签 v2.11.0.0\r\n\r\n"
+                "桌面便签 v2.11b\r\n\r\n"
                 + "当前数据目录：\r\n{0}\r\n\r\n"
                 + "全局透明穿透快捷键：{1}\r\n"
                 + "行内排序快捷键：Alt + ↑ / ↓\r\n"
                 + "误删待办撤销：Ctrl + Z\r\n\r\n"
-                + "所有便签与定时提醒数据均保存在本地，不会上传网络。",
-                "Desktop Sticky Notes v2.11.0.0\r\n\r\n"
+                + "数据默认保存在本机。选择网盘目录后，便签和归档由网盘客户端同步。",
+                "Desktop Sticky Notes v2.11b\r\n\r\n"
                 + "Data Folder:\r\n{0}\r\n\r\n"
                 + "Global Transparent Hotkey: {1}\r\n"
                 + "Reorder Task: Alt + Up / Down\r\n"
                 + "Undo Task Delete: Ctrl + Z\r\n\r\n"
-                + "All notes and reminders stay locally on your PC."),
+                + "Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client."),
             Path.GetDirectoryName(store.FilePath),
             hotkeyText);
         MessageBox.Show(info, Lang.T("关于桌面便签", "About Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Information);
