@@ -1018,7 +1018,7 @@ public static class Program
             !tc.IsPomodoroBreak ||
             !tc.Running ||
             tc.CompletedPomodoroCycles != 1 ||
-            tc.FormatOverlayText() != "休息 01:00")
+            tc.FormatOverlayText() != Lang.T("休息 01:00", "Break 01:00"))
         {
             throw new InvalidOperationException("Pomodoro focus-to-break transition failed.");
         }
@@ -1031,7 +1031,7 @@ public static class Program
         if (breakEv != TimerTickEvent.PomodoroBreakFinished ||
             tc.IsPomodoroBreak ||
             !tc.Running ||
-            tc.FormatOverlayText() != "专注 01:00")
+            tc.FormatOverlayText() != Lang.T("专注 01:00", "Focus 01:00"))
         {
             throw new InvalidOperationException("Pomodoro break-to-focus transition failed.");
         }
