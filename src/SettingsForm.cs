@@ -14,6 +14,7 @@ public class SettingsForm : Form
     private readonly CheckBox startupCheck;
     private readonly CheckBox muteCheck;
     private readonly CheckBox hoverFadeCheck;
+    private readonly CheckBox exitTransparentOnReopenCheck;
     private readonly ComboBox languageBox;
     private readonly ComboBox defaultColorBox;
     private readonly ComboBox defaultFontBox;
@@ -130,6 +131,14 @@ public class SettingsForm : Form
         hoverFadeCheck.ForeColor = Color.FromArgb(52, 48, 44);
         hoverFadeCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
         Controls.Add(hoverFadeCheck);
+        y += S(26);
+
+        exitTransparentOnReopenCheck = new CheckBox();
+        exitTransparentOnReopenCheck.Text = Lang.T("再次点开程序时自动退出透明穿透（恢复可编辑态）", "Exit transparent mode when reopening app");
+        exitTransparentOnReopenCheck.Checked = !cur.keepTransparentOnReopen;
+        exitTransparentOnReopenCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        exitTransparentOnReopenCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(exitTransparentOnReopenCheck);
         y += S(30);
 
         int lblW = Lang.IsEnglish ? S(142) : S(130);
@@ -751,6 +760,7 @@ public class SettingsForm : Form
         app.ApplySettings(
             muteCheck.Checked,
             hoverFadeCheck.Checked,
+            exitTransparentOnReopenCheck.Checked,
             chosenLang,
             chosenColor,
             chosenFont,

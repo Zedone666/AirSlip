@@ -6,6 +6,7 @@ using System.Windows.Forms;
 public static class DpiHelper
 {
     public const int WM_DPICHANGED = 0x02E0;
+    private const uint ASFW_ANY = 0xFFFFFFFF;
     private static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
 
     [DllImport("user32.dll")]
@@ -16,6 +17,61 @@ public static class DpiHelper
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    public static void AllowAnyForegroundWindow()
+    {
+        try
+        {
+            AllowSetForegroundWindow(ASFW_ANY);
+        }
+        catch
+        {
+        }
+    }
+
+    public static void ForceBringToFront(Form form, bool keepTopMost)
+    {
+        if (form == null || form.IsDisposed)
+        {
+            return;
+        }
+        try
+        {
+            if (form.WindowState == FormWindowState.Minimized)
+            {
+                form.WindowState = FormWindowState.Normal;
+            }
+            if (!form.Visible)
+            {
+                form.Show();
+            }
+            if (keepTopMost)
+            {
+                form.TopMost = true;
+            }
+            else
+            {
+                // Brief topmost nudge overcomes Explorer/foreground locks on unpinned windows.
+                form.TopMost = true;
+                form.TopMost = false;
+            }
+            form.BringToFront();
+            form.Activate();
+            if (form.IsHandleCreated)
+            {
+                SetForegroundWindow(form.Handle);
+            }
+        }
+        catch
+        {
+        }
+    }
 
     public static void EnablePerMonitorDpi()
     {

@@ -144,11 +144,17 @@ public class DesktopNotes : ApplicationContext
         BuildTrayMenu();
 
         tray = new NotifyIcon();
-        tray.Text = Lang.T("浮笺 · AirSlip", "AirSlip");
+        tray.Text = Lang.T("浮笺 · AirSlip（左键历史 / 右键菜单）", "AirSlip (Left: History / Right: Menu)");
         tray.Icon = icon;
         tray.ContextMenuStrip = trayMenu;
         tray.Visible = !testing;
-        tray.DoubleClick += delegate { ShowAll(); };
+        tray.MouseClick += delegate(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ShowHistoryWindow();
+            }
+        };
 
         ArchiveNow();
 
@@ -159,9 +165,10 @@ public class DesktopNotes : ApplicationContext
                 OpenAny(note);
             }
         }
-        if (notes.Count == 0)
+        EnsureAtLeastOneActiveNote();
+        if (!testing)
         {
-            Add(settings.defaultColor);
+            SurfaceActiveWindows();
         }
 
         if (!testing)
@@ -223,7 +230,7 @@ public class DesktopNotes : ApplicationContext
                     {
                         if (uiInvoker != null && !uiInvoker.IsDisposed && uiInvoker.IsHandleCreated)
                         {
-                            uiInvoker.BeginInvoke((Action)delegate { ShowAll(); });
+                            uiInvoker.BeginInvoke((Action)delegate { ReopenFromLaunch(); });
                         }
                     }
                     catch
@@ -701,7 +708,7 @@ public class DesktopNotes : ApplicationContext
     {
         if (tray != null)
         {
-            tray.Text = Lang.T("浮笺 · AirSlip", "AirSlip");
+            tray.Text = Lang.T("浮笺 · AirSlip（左键历史 / 右键菜单）", "AirSlip (Left: History / Right: Menu)");
         }
         BuildTrayMenu();
         for (int i = 0; i < papers.Count; i++)
@@ -928,11 +935,55 @@ public class DesktopNotes : ApplicationContext
         out bool quickCaptureRegistered,
         out bool pinImageRegistered)
     {
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            !settings.keepTransparentOnReopen,
+            languagePref,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            quickCaptureEnabled,
+            quickCaptureMods,
+            quickCaptureKeyVal,
+            pinImageEnabled,
+            pinImageMods,
+            pinImageKeyVal,
+            customDataDir,
+            out hotkeyRegistered,
+            out quickCaptureRegistered,
+            out pinImageRegistered);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        bool exitTransparentOnReopen,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        bool quickCaptureEnabled,
+        int quickCaptureMods,
+        int quickCaptureKeyVal,
+        bool pinImageEnabled,
+        int pinImageMods,
+        int pinImageKeyVal,
+        string customDataDir,
+        out bool hotkeyRegistered,
+        out bool quickCaptureRegistered,
+        out bool pinImageRegistered)
+    {
         bool prevEnglish = Lang.IsEnglish;
         string prevPref = Lang.CurrentPreference;
 
         settings.muteReminders = mute;
         settings.hoverFadeDisabled = !hoverFadeEnabled;
+        settings.keepTransparentOnReopen = !exitTransparentOnReopen;
         settings.language = Lang.NormalizePreference(languagePref);
         settings.defaultColor = defaultColor;
         settings.defaultFontFamily = defaultFont;
@@ -1042,7 +1093,7 @@ public class DesktopNotes : ApplicationContext
         {
             historyForm.Show();
         }
-        historyForm.Activate();
+        DpiHelper.ForceBringToFront(historyForm, false);
     }
 
     public void OpenArchiveDirectory()
@@ -1300,26 +1351,101 @@ public class DesktopNotes : ApplicationContext
         return menu;
     }
 
+    private bool HasActiveNotes()
+    {
+        for (int i = 0; i < notes.Count; i++)
+        {
+            if (notes[i] != null && !notes[i].closed)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Note FindMostRecentlyClosedNote()
+    {
+        Note bestDated = null;
+        DateTime bestTime = DateTime.MinValue;
+        Note lastFallback = null;
+
+        for (int i = 0; i < notes.Count; i++)
+        {
+            Note n = notes[i];
+            if (n == null || !n.closed)
+            {
+                continue;
+            }
+            lastFallback = n;
+            if (!string.IsNullOrWhiteSpace(n.closedAt))
+            {
+                DateTime parsed;
+                if (DateTime.TryParse(
+                        n.closedAt,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out parsed))
+                {
+                    DateTime utc = parsed.ToUniversalTime();
+                    if (bestDated == null || utc >= bestTime)
+                    {
+                        bestTime = utc;
+                        bestDated = n;
+                    }
+                }
+            }
+        }
+        return bestDated ?? lastFallback;
+    }
+
+    private bool EnsureAtLeastOneActiveNote()
+    {
+        if (HasActiveNotes())
+        {
+            return false;
+        }
+        Note recentClosed = FindMostRecentlyClosedNote();
+        if (recentClosed != null)
+        {
+            ReopenAnyNote(recentClosed);
+            return true;
+        }
+        Add(settings.defaultColor);
+        return true;
+    }
+
+    private void SurfaceActiveWindows()
+    {
+        for (int i = 0; i < papers.Count; i++)
+        {
+            if (!papers[i].Data.closed)
+            {
+                papers[i].BringToFrontActive();
+            }
+        }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            if (!pinImages[i].Data.closed)
+            {
+                pinImages[i].BringToFrontActive();
+            }
+        }
+    }
+
+    public void ReopenFromLaunch()
+    {
+        EnsureAtLeastOneActiveNote();
+        if (!settings.keepTransparentOnReopen && HasClickThrough)
+        {
+            SetOverlayMode(false);
+        }
+        SurfaceActiveWindows();
+    }
+
     public void ShowAll()
     {
-        if (papers.Count == 0 && notes.Count == 0)
-        {
-            Add(settings.defaultColor);
-        }
-        foreach (Paper p in papers)
-        {
-            if (!p.Data.closed)
-            {
-                p.ShowNote(p.ClickThrough);
-            }
-        }
-        foreach (PinImageForm pin in pinImages)
-        {
-            if (!pin.Data.closed)
-            {
-                pin.ShowNote(pin.ClickThrough);
-            }
-        }
+        EnsureAtLeastOneActiveNote();
+        SurfaceActiveWindows();
     }
 
     public void ReopenClosed()
@@ -1348,6 +1474,7 @@ public class DesktopNotes : ApplicationContext
             return;
         }
         note.closed = false;
+        note.closedAt = null;
         PinImageForm existingPin = pinImages.Find(delegate(PinImageForm w) { return w.Data == note; });
         if (existingPin == null)
         {
@@ -1373,6 +1500,7 @@ public class DesktopNotes : ApplicationContext
             return null;
         }
         note.closed = false;
+        note.closedAt = null;
         Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
         if (existing == null)
         {
@@ -1444,6 +1572,7 @@ public class DesktopNotes : ApplicationContext
             existing.pinned = cloned.pinned;
             existing.overlayOpacity = cloned.overlayOpacity;
             existing.closed = false;
+            existing.closedAt = null;
 
             PinImageForm target = pinImages.Find(delegate(PinImageForm w) { return w.Data == existing; });
             if (target == null)
@@ -1459,6 +1588,7 @@ public class DesktopNotes : ApplicationContext
         bool assignNewId = (existing != null) || string.IsNullOrWhiteSpace(snapshotNote.id);
         Note copy = NotesStore.CloneNote(snapshotNote, assignNewId);
         copy.closed = false;
+        copy.closedAt = null;
         if (existing != null)
         {
             copy.x += 24;
@@ -1504,6 +1634,7 @@ public class DesktopNotes : ApplicationContext
             existing.pomodoroBreakMinutes = cloned.pomodoroBreakMinutes;
             existing.tasks = cloned.tasks;
             existing.closed = false;
+            existing.closedAt = null;
 
             Paper target = papers.Find(delegate(Paper window) { return window.Data == existing; });
             if (target == null)
@@ -1525,6 +1656,7 @@ public class DesktopNotes : ApplicationContext
         bool assignNewId = (existing != null) || string.IsNullOrWhiteSpace(snapshotNote.id);
         Note copy = NotesStore.CloneNote(snapshotNote, assignNewId);
         copy.closed = false;
+        copy.closedAt = null;
         if (existing != null)
         {
             copy.x += 24;
@@ -1633,10 +1765,7 @@ public class DesktopNotes : ApplicationContext
         menu.Items.Add(Lang.T("暂时隐藏", "Hide Pin"), null, delegate { pin.HideNote(); });
         menu.Items.Add(Lang.T("关闭到历史", "Close to History"), null, delegate
         {
-            pin.Data.closed = true;
-            pin.HideNote();
-            Save();
-            RefreshHistoryIfOpen();
+            pin.ClosePinToHistory();
         });
         menu.Items.Add(Lang.T("删除贴图", "Delete Pin"), null, delegate
         {

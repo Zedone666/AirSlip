@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.Windows.Forms;
 
 public class PinImageOverlay : ClickThroughWindow
@@ -682,10 +683,15 @@ public class PinImageForm : Form
         {
             overlay.HideOverlay();
             hoverCheckTimer.Start();
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
             if (!Visible)
             {
                 Show();
             }
+            BringToFront();
             Invalidate();
             return;
         }
@@ -698,6 +704,18 @@ public class PinImageForm : Form
         Rectangle toggleBounds = new Rectangle(Right - S(6) - tSz, Top + S(6), tSz, tSz);
         overlay.HoverFadeEnabled = !app.Settings.hoverFadeDisabled;
         overlay.Display(Bounds, toggleBounds, sourceBitmap, Data.overlayOpacity, dpiScale);
+    }
+
+    public void BringToFrontActive()
+    {
+        EnsureOnScreen();
+        if (clickThroughField)
+        {
+            ShowNote(true);
+            return;
+        }
+        ShowNote(false);
+        DpiHelper.ForceBringToFront(this, Data.pinned);
     }
 
     public void HideNote()
@@ -896,9 +914,10 @@ public class PinImageForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private void ClosePinToHistory()
+    public void ClosePinToHistory()
     {
         Data.closed = true;
+        Data.closedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         HideNote();
         app.Save();
         app.RefreshHistoryIfOpen();

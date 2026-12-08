@@ -53,6 +53,7 @@ public class Note
     private int widthField;
     private bool pinnedField;
     private bool closedField;
+    private string closedAtField;
     private bool collapsedField;
     private double overlayOpacityField;
     private string overlayContrastField;
@@ -125,6 +126,12 @@ public class Note
     {
         get { return closedField; }
         set { closedField = value; }
+    }
+
+    public string closedAt
+    {
+        get { return closedAtField; }
+        set { closedAtField = value; }
     }
 
     public bool collapsed
@@ -240,6 +247,7 @@ public class AppSettings
     private bool pinImageDisabledField;
     private int pinImageModifiersField;
     private int pinImageKeyField;
+    private bool keepTransparentOnReopenField;
 
     public bool muteReminders
     {
@@ -335,6 +343,12 @@ public class AppSettings
     {
         get { return pinImageKeyField; }
         set { pinImageKeyField = value; }
+    }
+
+    public bool keepTransparentOnReopen
+    {
+        get { return keepTransparentOnReopenField; }
+        set { keepTransparentOnReopenField = value; }
     }
 }
 

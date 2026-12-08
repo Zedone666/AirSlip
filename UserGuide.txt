@@ -12,14 +12,14 @@ Data is stored locally by default. If you choose a cloud-sync folder, notes and 
 1. Getting Started, Tray Controls & Exiting
 ------------------------------------------------------------
 
-1. Launch the App
+1. Launch & Reopen Behavior
    Unzip the folder anywhere you like and double-click "StickyNotes.exe" to start—no installation needed.
-   On your first launch, a soft yellow sticky note will appear on your desktop.
+   - On your first launch, a soft yellow sticky note appears on your desktop.
+   - Launching "StickyNotes.exe" again while it is running immediately pops active notes in front of other windows (or restores the most recently closed note if all notes were closed with "×", and exits transparent mode by default—configurable in Settings).
 
 2. System Tray Icon
    Look for the small yellow sticky-note icon near the clock in the bottom-right taskbar (click the "^" arrow if hidden).
-   - Double-click the tray icon: brings back active (unclosed) notes that are minimized or covered by other windows.
-     Note: Notes closed with "×" are NOT reopened by double-clicking the tray icon—use "Tray menu -> Reopen Closed Notes" or "History & Snapshots -> Closed Notes" to bring them back.
+   - Left-click the tray icon: opens the "History & Snapshots" window directly.
    - Right-click tray menu actions:
      * "Archive Now": manually save a point-in-time snapshot right away.
      * "Show All" / "Hide All": batch show or hide all unclosed notes.
@@ -34,8 +34,8 @@ Data is stored locally by default. If you choose a cloud-sync folder, notes and 
 2. Minimize vs. Close ("×") vs. Delete Note
 ------------------------------------------------------------
 
-- Minimize (top-right "—"): Temporarily hides the note window; the built-in timer keeps running. Double-click the tray icon or click "Show All" to bring it back.
-- Close (top-right "×"): Moves the note into "History & Snapshots -> Closed Notes" and pauses its built-in timer, while scheduled task reminders continue running in the background. Reopen individually from History or in batch from "Tray menu -> Reopen Closed Notes".
+- Minimize (top-right "—"): Temporarily hides the note window; the built-in timer keeps running. Relaunch "StickyNotes.exe" or choose "Show All" in the tray menu to bring it back to the front.
+- Close (top-right "×"): Moves the note into "History & Snapshots -> Closed Notes" and pauses its built-in timer, while scheduled task reminders continue running in the background. Left-click the tray icon to open History, or use "Tray menu -> Reopen Closed Notes"; if all notes are closed, launching the app again restores the most recently closed note automatically.
 - Right-click -> "Delete Note": Permanently removes the note from your current list after confirmation. The app archives a backup snapshot before deleting, so you can still recover it from "History & Snapshots -> Snapshots" if needed.
 
 ------------------------------------------------------------
@@ -117,6 +117,7 @@ Right-click the tray icon or any note -> "History & Snapshots...":
 
 Right-click the tray icon or any note -> "Settings...":
 - Language: Defaults to your Windows language; switch anytime between English and Simplified Chinese (in Settings or tray menu) with immediate effect.
+- Startup, Muted Reminders, Hover Auto-Fade, "Exit transparent mode when reopening app", and default note color/font can all be customized in Settings.
 - Global Hotkeys: Defaults are Ctrl + Alt + P (transparent mode), Ctrl + Alt + N (Quick Capture), and Ctrl + Alt + V (Pin Clipboard Image). Each can be disabled or reset to default in Settings; custom shortcuts must include at least one of Ctrl, Alt, or Shift, and enabled shortcuts cannot collide.
 - Cloud Sync: Point "Data Storage & Cloud Sync Folder" to your OneDrive, Dropbox, or other sync folder, save, and restart. Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
 - Troubleshooting & Crash Logs: If you run into startup, saving, or sync-folder permission issues, click **"Settings -> Crash Logs"** to open the diagnostic log folder.

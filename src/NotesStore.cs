@@ -217,6 +217,14 @@ public class NotesStore
         {
             return;
         }
+        if (string.IsNullOrWhiteSpace(note.closedAt))
+        {
+            note.closedAt = null;
+        }
+        else
+        {
+            note.closedAt = note.closedAt.Trim();
+        }
         if (string.IsNullOrWhiteSpace(note.title))
         {
             note.title = null;
@@ -351,6 +359,7 @@ public class NotesStore
         copy.width = source.width;
         copy.pinned = source.pinned;
         copy.closed = source.closed;
+        copy.closedAt = source.closedAt;
         copy.collapsed = source.collapsed;
         copy.overlayOpacity = source.overlayOpacity;
         copy.overlayContrast = source.overlayContrast;

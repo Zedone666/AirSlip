@@ -46,6 +46,7 @@ public static class Program
             {
                 if (!created)
                 {
+                    DpiHelper.AllowAnyForegroundWindow();
                     reopen.Set();
                     return 0;
                 }
@@ -310,10 +311,11 @@ public static class Program
             VerifyBilingualEnglish(report + ".en.data", report);
             VerifyQuickCapture(report + ".qc.data", report);
             VerifyPinImages(report + ".pin.data", report);
+            VerifyLaunchReopen(report + ".reopen.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified, v3.0 Pin Image Notes verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified, v3.0 Pin Image Notes verified, launch/reopen restore & tray history verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -2225,6 +2227,190 @@ public static class Program
         finally
         {
             Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyLaunchReopen(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        string settingsPath = Path.Combine(Path.GetDirectoryName(dataPath) ?? ".", "reopen_settings.json");
+        try
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.Delete(settingsPath);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            Lang.SetPreference(Lang.ModeZh);
+            NotesStore store = new NotesStore(dataPath, settingsPath);
+
+            // 1. Create two notes, close A then close B; fresh launch must reopen B (most recently closed).
+            string idA;
+            string idB;
+            using (DesktopNotes app1 = new DesktopNotes(store, null, true))
+            {
+                Paper paperA = app1.Papers[0];
+                paperA.AddTask().Text = "便签 A";
+                idA = paperA.Data.id;
+
+                Paper paperB = app1.Add(DesktopNotes.Colors[1]);
+                paperB.AddTask().Text = "便签 B（最近关闭）";
+                idB = paperB.Data.id;
+
+                paperA.ClosePaper();
+                Thread.Sleep(30);
+                paperB.ClosePaper();
+                if (string.IsNullOrEmpty(paperA.Data.closedAt) ||
+                    string.IsNullOrEmpty(paperB.Data.closedAt) ||
+                    paperA.Data.closedAt == paperB.Data.closedAt)
+                {
+                    throw new InvalidOperationException("ClosePaper did not record distinct closedAt timestamps.");
+                }
+            }
+
+            // Cold start with all notes closed
+            using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+            {
+                if (app2.Papers.Count != 1 || app2.Papers[0].Data.id != idB)
+                {
+                    throw new InvalidOperationException("Cold start did not reopen the most recently closed note B.");
+                }
+                Paper restoredB = app2.Papers[0];
+                if (restoredB.Data.closed || !string.IsNullOrEmpty(restoredB.Data.closedAt) || !restoredB.Visible)
+                {
+                    throw new InvalidOperationException("Reopened note B did not clear closed/closedAt or become visible.");
+                }
+
+                // A must remain closed
+                List<Note> closed = app2.GetClosedNotes();
+                if (closed.Count != 1 || closed[0].id != idA)
+                {
+                    throw new InvalidOperationException("Older closed note A did not remain in closed list.");
+                }
+
+                // 2. Close B again while running -> ReopenFromLaunch restores B immediately
+                restoredB.ClosePaper();
+                if (restoredB.Visible || !restoredB.Data.closed)
+                {
+                    throw new InvalidOperationException("ClosePaper did not close B.");
+                }
+                app2.ReopenFromLaunch();
+                if (restoredB.Data.closed || !restoredB.Visible || restoredB.WindowState == FormWindowState.Minimized)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch did not restore recently closed note B.");
+                }
+
+                // 3. Default keepTransparentOnReopen == false: ReopenFromLaunch exits transparent mode
+                app2.SetOverlayMode(true);
+                if (!app2.HasClickThrough || !restoredB.ClickThrough)
+                {
+                    throw new InvalidOperationException("SetOverlayMode(true) failed before ReopenFromLaunch test.");
+                }
+                app2.ReopenFromLaunch();
+                if (app2.HasClickThrough || restoredB.ClickThrough || !restoredB.Visible)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch did not exit transparent mode when configured to exit.");
+                }
+
+                // Render zh SettingsForm with new checkbox
+                using (SettingsForm sfZh = new SettingsForm(app2, true))
+                {
+                    sfZh.Show();
+                    Application.DoEvents();
+                    using (Bitmap bmp = sfZh.RenderToBitmap())
+                    {
+                        bmp.Save(reportPrefix + ".reopen-settings-zh.png", ImageFormat.Png);
+                    }
+                    sfZh.Close();
+                }
+
+                // 4. Configure keepTransparentOnReopen == true via ApplySettings(exitTransparentOnReopen: false)
+                bool hkReg, qcReg, pinReg;
+                app2.ApplySettings(
+                    app2.Settings.muteReminders,
+                    !app2.Settings.hoverFadeDisabled,
+                    false,
+                    Lang.ModeEn,
+                    app2.Settings.defaultColor,
+                    app2.Settings.defaultFontFamily,
+                    true,
+                    app2.Settings.hotkeyModifiers,
+                    app2.Settings.hotkeyKey,
+                    true,
+                    app2.Settings.quickCaptureModifiers,
+                    app2.Settings.quickCaptureKey,
+                    true,
+                    app2.Settings.pinImageModifiers,
+                    app2.Settings.pinImageKey,
+                    app2.Settings.customDataDir,
+                    out hkReg,
+                    out qcReg,
+                    out pinReg);
+
+                if (!store.ReadSettings().keepTransparentOnReopen)
+                {
+                    throw new InvalidOperationException("keepTransparentOnReopen setting did not persist.");
+                }
+
+                // Render en SettingsForm with new checkbox
+                using (SettingsForm sfEn = new SettingsForm(app2, true))
+                {
+                    sfEn.Show();
+                    Application.DoEvents();
+                    using (Bitmap bmp = sfEn.RenderToBitmap())
+                    {
+                        bmp.Save(reportPrefix + ".reopen-settings-en.png", ImageFormat.Png);
+                    }
+                    sfEn.Close();
+                }
+
+                Paper paperC = app2.Add(DesktopNotes.Colors[2]);
+                paperC.HideNote();
+                restoredB.SetClickThrough(true);
+                app2.ReopenFromLaunch();
+                if (!restoredB.ClickThrough || !paperC.Visible)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch with keepTransparentOnReopen=true failed to keep B transparent or surface hidden C.");
+                }
+
+                // 5. Verify ShowHistoryWindow opens cleanly
+                app2.ShowHistoryWindow();
+                Application.DoEvents();
+            }
+
+            // 6. Legacy closed notes without closedAt -> falls back to last closed note
+            string legacyClosedJson = "["
+                + "{\"id\":\"legacy1\",\"color\":\"#fdfbd4\",\"x\":40,\"y\":40,\"closed\":true,\"tasks\":[{\"text\":\"旧关闭1\",\"done\":false}]},"
+                + "{\"id\":\"legacy2\",\"color\":\"#fdfbd4\",\"x\":80,\"y\":80,\"closed\":true,\"tasks\":[{\"text\":\"旧关闭2\",\"done\":false}]}"
+                + "]";
+            store.Save(store.Parse(legacyClosedJson));
+            using (DesktopNotes appLegacy = new DesktopNotes(store, null, true))
+            {
+                if (appLegacy.Papers.Count != 1 || appLegacy.Papers[0].Data.id != "legacy2" || !appLegacy.Papers[0].Visible)
+                {
+                    throw new InvalidOperationException("Legacy closed notes fallback did not reopen last closed note.");
+                }
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+            try
+            {
+                if (File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
         }
     }
 }

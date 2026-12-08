@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Text;
 using System.Windows.Forms;
 
@@ -758,6 +759,10 @@ public class Paper : Form
                 overlay.HideOverlay();
             }
             TopMost = Data.pinned;
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
             Show();
             BringToFront();
             return;
@@ -874,6 +879,18 @@ public class Paper : Form
             Data.collapsed);
     }
 
+    public void BringToFrontActive()
+    {
+        EnsureOnScreen();
+        if (ClickThrough)
+        {
+            ShowNote(true);
+            return;
+        }
+        ShowNote(false);
+        DpiHelper.ForceBringToFront(this, Data.pinned);
+    }
+
     public void HideNote()
     {
         if (overlay != null)
@@ -888,6 +905,7 @@ public class Paper : Form
         timerController.Pause();
         timerTicker.Stop();
         Data.closed = true;
+        Data.closedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
         ClickThrough = false;
         if (overlay != null)
         {
