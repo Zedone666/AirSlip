@@ -309,10 +309,11 @@ public static class Program
             VerifyProductivityFeatures(report + ".prod.data", report);
             VerifyBilingualEnglish(report + ".en.data", report);
             VerifyQuickCapture(report + ".qc.data", report);
+            VerifyPinImages(report + ".pin.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified, v3.0 Pin Image Notes verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -2044,6 +2045,181 @@ public static class Program
             if (!reloaded.quickCaptureDisabled || reloaded.quickCaptureKey != (int)Keys.Q)
             {
                 throw new InvalidOperationException("Quick Capture hotkey settings did not persist cleanly.");
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyPinImages(string path, string reportPrefix)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        string settingsPath = path + ".settings.json";
+        if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        string dir = Path.GetDirectoryName(path);
+        string archiveDir = Path.Combine(dir, "history");
+        string imagesDir = Path.Combine(dir, "images");
+        if (Directory.Exists(archiveDir)) Directory.Delete(archiveDir, true);
+        if (Directory.Exists(imagesDir)) Directory.Delete(imagesDir, true);
+
+        Lang.SetPreference(Lang.ModeZh);
+        try
+        {
+            NotesStore store = new NotesStore(path, settingsPath);
+            using (Bitmap sample = new Bitmap(320, 200, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(sample))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (LinearGradientBrush bg = new LinearGradientBrush(
+                    new Rectangle(0, 0, 320, 200),
+                    Color.FromArgb(245, 249, 255),
+                    Color.FromArgb(224, 236, 252),
+                    45f))
+                {
+                    g.FillRectangle(bg, 0, 0, 320, 200);
+                }
+                using (SolidBrush bar1 = new SolidBrush(Color.FromArgb(74, 134, 232)))
+                using (SolidBrush bar2 = new SolidBrush(Color.FromArgb(56, 178, 138)))
+                using (SolidBrush ink = new SolidBrush(Color.FromArgb(38, 48, 66)))
+                using (Font f = new Font(Lang.UiFontName, 14f, FontStyle.Bold, GraphicsUnit.Pixel))
+                {
+                    g.FillRectangle(bar1, 36, 92, 44, 72);
+                    g.FillRectangle(bar2, 98, 58, 44, 106);
+                    g.FillRectangle(bar1, 160, 74, 44, 90);
+                    g.DrawString("AirSlip 贴图示例 320x200", f, ink, 34f, 22f);
+                }
+
+                string createdId;
+                using (DesktopNotes app = new DesktopNotes(store, null, true))
+                {
+                    PinImageForm pin = app.PinImageFromBitmap(sample);
+                    if (pin == null || !pin.Data.IsImageNote())
+                    {
+                        throw new InvalidOperationException("PinImageFromBitmap did not create image note.");
+                    }
+                    createdId = pin.Data.id;
+
+                    string diskFile = store.ResolveImageFullPath(pin.Data.imagePath);
+                    if (string.IsNullOrEmpty(diskFile) || !File.Exists(diskFile))
+                    {
+                        throw new InvalidOperationException("Pinned image PNG file missing on disk.");
+                    }
+                    if (pin.Data.imageWidth != 320 || pin.Data.imageHeight != 200)
+                    {
+                        throw new InvalidOperationException("Pinned image natural dimensions mismatch.");
+                    }
+                    app.FlushPendingSave();
+                    string rawJson = File.ReadAllText(path);
+                    if (rawJson.Length >= 4096)
+                    {
+                        throw new InvalidOperationException("notes.json unexpectedly large for image note: " + rawJson.Length);
+                    }
+
+                    using (Bitmap nb = pin.RenderToBitmap())
+                    using (Bitmap nc = new Bitmap(nb.Width + 48, nb.Height + 48))
+                    using (Graphics ng = Graphics.FromImage(nc))
+                    {
+                        ng.Clear(Color.FromArgb(231, 234, 240));
+                        ng.DrawImageUnscaled(nb, 24, 24);
+                        nc.Save(reportPrefix + ".pin-image-normal.png", ImageFormat.Png);
+                    }
+
+                    pin.AdjustScale(1.25);
+                    if (pin.Width <= 350)
+                    {
+                        throw new InvalidOperationException("PinImageForm zoom-in did not grow width.");
+                    }
+                    pin.ResetScale();
+                    if (Math.Abs(pin.Data.imageScale - 1.0) > 0.001)
+                    {
+                        throw new InvalidOperationException("PinImageForm ResetScale failed.");
+                    }
+
+                    pin.SetClickThrough(true);
+                    Application.DoEvents();
+                    pin.Overlay.ApplyFadeImmediateForTest(1.0, false);
+                    if (pin.Overlay.CurrentScale < 0.955 || pin.Overlay.CurrentScale > 0.965 || pin.Overlay.CurrentAlpha > 40)
+                    {
+                        throw new InvalidOperationException("PinImageOverlay hover fade + 96% scale failed.");
+                    }
+                    using (Bitmap ob = pin.Overlay.RenderCurrentFrame())
+                    using (Bitmap oc = new Bitmap(ob.Width + 48, ob.Height + 48))
+                    using (Graphics og = Graphics.FromImage(oc))
+                    {
+                        og.Clear(Color.FromArgb(28, 32, 40));
+                        og.DrawImageUnscaled(ob, 24, 24);
+                        oc.Save(reportPrefix + ".pin-image-overlay.png", ImageFormat.Png);
+                    }
+                    pin.Overlay.ApplyFadeImmediateForTest(0.0, false);
+                    if (Math.Abs(pin.Overlay.CurrentScale - 1.0) > 0.001)
+                    {
+                        throw new InvalidOperationException("PinImageOverlay restore to 100% scale failed.");
+                    }
+                    pin.SetClickThrough(false);
+
+                    // Close to History & verify History thumbnail card + reopen
+                    pin.Data.closed = true;
+                    pin.HideNote();
+                    app.Save();
+                    app.ArchiveNow();
+
+                    using (HistoryForm hf = new HistoryForm(app))
+                    {
+                        hf.RefreshData();
+                        hf.Show();
+                        Application.DoEvents();
+                        using (Bitmap hb = new Bitmap(hf.Width, hf.Height))
+                        {
+                            hf.DrawToBitmap(hb, new Rectangle(Point.Empty, hf.Size));
+                            hb.Save(reportPrefix + ".pin-image-history.png", ImageFormat.Png);
+                        }
+                        hf.AllowRealClose();
+                    }
+
+                    app.ReopenAnyNote(pin.Data);
+                    if (pin.Data.closed || !pin.NoteVisible)
+                    {
+                        throw new InvalidOperationException("ReopenAnyNote did not reopen pinned image.");
+                    }
+
+                    bool hkReg, qcReg, pinReg;
+                    app.ApplySettings(
+                        app.Settings.muteReminders,
+                        !app.Settings.hoverFadeDisabled,
+                        app.Settings.language,
+                        app.Settings.defaultColor,
+                        app.Settings.defaultFontFamily,
+                        true,
+                        app.Settings.hotkeyModifiers,
+                        app.Settings.hotkeyKey,
+                        true,
+                        app.Settings.quickCaptureModifiers,
+                        app.Settings.quickCaptureKey,
+                        false,
+                        (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                        (int)Keys.B,
+                        app.Settings.customDataDir,
+                        out hkReg,
+                        out qcReg,
+                        out pinReg);
+                }
+
+                // Reload in fresh app instance
+                using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+                {
+                    if (app2.PinImages.Count != 1 || app2.PinImages[0].Data.id != createdId)
+                    {
+                        throw new InvalidOperationException("Pinned image did not reload cleanly across restart.");
+                    }
+                }
+            }
+
+            AppSettings reloadedSet = store.ReadSettings();
+            if (!reloadedSet.pinImageDisabled || reloadedSet.pinImageKey != (int)Keys.B)
+            {
+                throw new InvalidOperationException("Pin Image hotkey settings did not persist cleanly.");
             }
         }
         finally

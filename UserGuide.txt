@@ -1,8 +1,8 @@
 AirSlip · 浮笺 · User Guide
-Version: 3.0.0-alpha.1 (Windows · English / 简体中文)
+Version: 3.0.0-beta.1 (Windows · English / 简体中文)
 
 Notes:
-- v3.0.0-alpha.1: Rebranded as AirSlip, adding the global Ctrl + Alt + N Quick Capture bar with live local time parsing (e.g. "tomorrow 9am", "in 20m", "daily 08:30") and automatic focus return.
+- v3.0.0-beta.1: Rebranded as AirSlip, adding Ctrl + Alt + N Quick Capture (live local time parsing + focus return) and Ctrl + Alt + V Pin Clipboard Images (pure-image float with wheel zoom, click-through 96% depth fade, history restore, and external images\ storage alongside notes.json & history).
 - Built on v2.11b: click-through hover scales smoothly to 96% depth and floats back over a 420ms spring, while reminder toasts slide and fade cleanly.
 
 Welcome to AirSlip! A lightweight, quiet, zero-install Windows desktop sticky notes app with Quick Capture, click-through transparent mode, built-in timers, and scheduled reminders.
@@ -117,7 +117,7 @@ Right-click the tray icon or any note -> "History & Snapshots...":
 
 Right-click the tray icon or any note -> "Settings...":
 - Language: Defaults to your Windows language; switch anytime between English and Simplified Chinese (in Settings or tray menu) with immediate effect.
-- Global Hotkeys: Defaults are Ctrl + Alt + P (toggle click-through on all notes) and Ctrl + Alt + N (open Quick Capture bar). Both can be disabled or reset to default in Settings; custom shortcuts must include at least one of Ctrl, Alt, or Shift, and the two enabled shortcuts cannot match.
+- Global Hotkeys: Defaults are Ctrl + Alt + P (transparent mode), Ctrl + Alt + N (Quick Capture), and Ctrl + Alt + V (Pin Clipboard Image). Each can be disabled or reset to default in Settings; custom shortcuts must include at least one of Ctrl, Alt, or Shift, and enabled shortcuts cannot collide.
 - Cloud Sync: Point "Data Storage & Cloud Sync Folder" to your OneDrive, Dropbox, or other sync folder, save, and restart. Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client.
 - Troubleshooting & Crash Logs: If you run into startup, saving, or sync-folder permission issues, click **"Settings -> Crash Logs"** to open the diagnostic log folder.
 
@@ -126,6 +126,7 @@ Right-click the tray icon or any note -> "Settings...":
 ------------------------------------------------------------
 
 - Ctrl + Alt + N : Pop the Quick Capture bar anywhere (with live reminder parsing; customizable / disableable)
+- Ctrl + Alt + V : Pin clipboard image anywhere (or Ctrl + V over a note; scroll wheel zoom, double-click 100%, click-through depth fade)
 - Ctrl + Alt + P : Toggle transparent click-through mode on all notes (customizable / disableable)
 - Enter          : Finish editing a task
 - Shift + Enter  : Insert a line break inside a task

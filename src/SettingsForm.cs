@@ -29,6 +29,11 @@ public class SettingsForm : Form
     private readonly Button qcHotkeyResetBtn;
     private readonly Label qcHotkeyStatusLabel;
 
+    private readonly CheckBox pinHotkeyEnabledCheck;
+    private readonly TextBox pinHotkeyBox;
+    private readonly Button pinHotkeyResetBtn;
+    private readonly Label pinHotkeyStatusLabel;
+
     private readonly TextBox dataDirBox;
     private readonly Button browseDirBtn;
     private readonly Button resetDirBtn;
@@ -47,6 +52,8 @@ public class SettingsForm : Form
     private Keys pendingKey;
     private uint pendingQcModifiers;
     private Keys pendingQcKey;
+    private uint pendingPinModifiers;
+    private Keys pendingPinKey;
     private string pendingCustomDir;
 
     public SettingsForm(DesktopNotes ownerApp, bool testing)
@@ -81,6 +88,8 @@ public class SettingsForm : Form
         pendingKey = (Keys)cur.hotkeyKey;
         pendingQcModifiers = (uint)cur.quickCaptureModifiers;
         pendingQcKey = (Keys)cur.quickCaptureKey;
+        pendingPinModifiers = (uint)cur.pinImageModifiers;
+        pendingPinKey = (Keys)cur.pinImageKey;
         pendingCustomDir = cur.customDataDir;
         initialStartupEnabled = !testingMode && StartupManager.IsEnabled();
 
@@ -290,6 +299,53 @@ public class SettingsForm : Form
         qcHotkeyStatusLabel.Bounds = new Rectangle(qcHotkeyResetBtn.Right + S(8), y, width - pad - (qcHotkeyResetBtn.Right + S(8)), S(26));
         Controls.Add(qcHotkeyStatusLabel);
         qcHotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
+        y += S(32);
+
+        pinHotkeyEnabledCheck = new CheckBox();
+        pinHotkeyEnabledCheck.UseMnemonic = false;
+        pinHotkeyEnabledCheck.Text = Lang.T("启用剪贴板贴图快捷键（将截图钉在桌面，支持穿透与滚轮缩放）", "Enable Pin Image hotkey (pin clipboard image with zoom & overlay)");
+        pinHotkeyEnabledCheck.Checked = !cur.pinImageDisabled;
+        pinHotkeyEnabledCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        pinHotkeyEnabledCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(pinHotkeyEnabledCheck);
+        y += S(26);
+
+        Label pinPrompt = new Label();
+        pinPrompt.Text = Lang.T("剪贴板贴图", "Pin Image");
+        pinPrompt.ForeColor = Color.FromArgb(62, 58, 52);
+        pinPrompt.TextAlign = ContentAlignment.MiddleLeft;
+        pinPrompt.Bounds = new Rectangle(pad + S(4), y, hkLblW, S(26));
+        Controls.Add(pinPrompt);
+
+        pinHotkeyBox = new TextBox();
+        pinHotkeyBox.ReadOnly = true;
+        pinHotkeyBox.BackColor = Color.White;
+        pinHotkeyBox.TextAlign = HorizontalAlignment.Center;
+        pinHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey);
+        pinHotkeyBox.Bounds = new Rectangle(hkBoxX, y, hkBoxW, S(26));
+        pinHotkeyBox.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            HandleHotkeyKeyDown(e, pinHotkeyBox, pinHotkeyStatusLabel, ref pendingPinModifiers, ref pendingPinKey);
+        };
+        Controls.Add(pinHotkeyBox);
+
+        pinHotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), hkResetX, y, hkResetW, S(26));
+        pinHotkeyResetBtn.Click += delegate
+        {
+            pendingPinModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
+            pendingPinKey = Keys.V;
+            pinHotkeyEnabledCheck.Checked = true;
+            pinHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey);
+            RefreshHotkeyUiState();
+        };
+        Controls.Add(pinHotkeyResetBtn);
+
+        pinHotkeyStatusLabel = new Label();
+        pinHotkeyStatusLabel.Font = hintFont;
+        pinHotkeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        pinHotkeyStatusLabel.Bounds = new Rectangle(pinHotkeyResetBtn.Right + S(8), y, width - pad - (pinHotkeyResetBtn.Right + S(8)), S(26));
+        Controls.Add(pinHotkeyStatusLabel);
+        pinHotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
 
         RefreshHotkeyUiState();
         y += S(30);
@@ -523,6 +579,7 @@ public class SettingsForm : Form
     {
         UpdateSingleHotkeyStatus(hotkeyEnabledCheck, hotkeyBox, hotkeyStatusLabel, app.HotkeyWindow, pendingModifiers, pendingKey);
         UpdateSingleHotkeyStatus(qcHotkeyEnabledCheck, qcHotkeyBox, qcHotkeyStatusLabel, app.QuickCaptureHotkeyWindow, pendingQcModifiers, pendingQcKey);
+        UpdateSingleHotkeyStatus(pinHotkeyEnabledCheck, pinHotkeyBox, pinHotkeyStatusLabel, app.PinImageHotkeyWindow, pendingPinModifiers, pendingPinKey);
     }
 
     private static void UpdateSingleHotkeyStatus(
@@ -663,14 +720,17 @@ public class SettingsForm : Form
             }
         }
 
-        if (hotkeyEnabledCheck.Checked &&
-            qcHotkeyEnabledCheck.Checked &&
-            pendingModifiers == pendingQcModifiers &&
-            pendingKey == pendingQcKey)
+        bool sameOverlayQc = hotkeyEnabledCheck.Checked && qcHotkeyEnabledCheck.Checked &&
+            pendingModifiers == pendingQcModifiers && pendingKey == pendingQcKey;
+        bool sameOverlayPin = hotkeyEnabledCheck.Checked && pinHotkeyEnabledCheck.Checked &&
+            pendingModifiers == pendingPinModifiers && pendingKey == pendingPinKey;
+        bool sameQcPin = qcHotkeyEnabledCheck.Checked && pinHotkeyEnabledCheck.Checked &&
+            pendingQcModifiers == pendingPinModifiers && pendingQcKey == pendingPinKey;
+        if (sameOverlayQc || sameOverlayPin || sameQcPin)
         {
             MessageBox.Show(
                 this,
-                Lang.T("「透明穿透」与「极速速记」的全局快捷键不能相同，请修改其中一组。", "Transparent and Quick Capture hotkeys cannot be the same."),
+                Lang.T("启用的全局快捷键之间不能重复，请修改其中一组。", "Enabled global hotkeys cannot share the same shortcut."),
                 Lang.T("快捷键冲突", "Hotkey Conflict"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
@@ -687,6 +747,7 @@ public class SettingsForm : Form
 
         bool hotkeyRegistered;
         bool qcHotkeyRegistered;
+        bool pinHotkeyRegistered;
         app.ApplySettings(
             muteCheck.Checked,
             hoverFadeCheck.Checked,
@@ -699,17 +760,24 @@ public class SettingsForm : Form
             qcHotkeyEnabledCheck.Checked,
             (int)pendingQcModifiers,
             (int)pendingQcKey,
+            pinHotkeyEnabledCheck.Checked,
+            (int)pendingPinModifiers,
+            (int)pendingPinKey,
             string.IsNullOrWhiteSpace(newDir) ? null : newDir,
             out hotkeyRegistered,
-            out qcHotkeyRegistered);
+            out qcHotkeyRegistered,
+            out pinHotkeyRegistered);
 
         bool overlayConflict = !testingMode && hotkeyEnabledCheck.Checked && !hotkeyRegistered && app.HotkeyWindow != null;
         bool qcConflict = !testingMode && qcHotkeyEnabledCheck.Checked && !qcHotkeyRegistered && app.QuickCaptureHotkeyWindow != null;
-        if (overlayConflict || qcConflict)
+        bool pinConflict = !testingMode && pinHotkeyEnabledCheck.Checked && !pinHotkeyRegistered && app.PinImageHotkeyWindow != null;
+        if (overlayConflict || qcConflict || pinConflict)
         {
             string badCombo = overlayConflict
                 ? GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey)
-                : GlobalHotkeyWindow.FormatHotkey(pendingQcModifiers, pendingQcKey);
+                : (qcConflict
+                    ? GlobalHotkeyWindow.FormatHotkey(pendingQcModifiers, pendingQcKey)
+                    : GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey));
             MessageBox.Show(
                 this,
                 string.Format(

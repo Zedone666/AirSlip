@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | English
 
-A lightweight, quiet, zero-install desktop sticky notes app for Windows (single `.exe` under 400 KB) featuring **Quick Capture (`Ctrl + Alt + N`)**, **transparent click-through mode with iOS-style depth micro-scale hover fade**, **built-in countdown / Pomodoro / stopwatch timers**, **recurring reminders**, **history snapshots & cloud-sync support**, and **live Simplified Chinese / English switching**.
+A lightweight, quiet, zero-install desktop sticky notes app for Windows (single `.exe` around 400 KB) featuring **Quick Capture (`Ctrl + Alt + N`)**, **Pin Clipboard Images (`Ctrl + Alt + V`)**, **transparent click-through mode with iOS-style depth micro-scale hover fade**, **built-in countdown / Pomodoro / stopwatch timers**, **recurring reminders**, **history snapshots & cloud-sync support**, and **live Simplified Chinese / English switching**.
 
 > **Data & Privacy**: Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client. The app itself performs no network uploads.
 
@@ -20,7 +20,7 @@ A lightweight, quiet, zero-install desktop sticky notes app for Windows (single 
 
 Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both English / Chinese manuals) from **[GitHub Releases](https://github.com/Zedone666/AirSlip/releases)**, unzip anywhere, and double-click to run—no installation required.
 
-- **`v3.0.0-alpha.1` (Dev Branch)**: Rebranded as **AirSlip**, adding the `Ctrl + Alt + N` Quick Capture spotlight bar with instant local time-expression parsing.
+- **`v3.0.0-beta.1` (Dev Branch)**: Rebranded as **AirSlip**, adding **`Ctrl + Alt + N` Quick Capture** (live local time parsing) and **`Ctrl + Alt + V` Pin Clipboard Image** (borderless rounded image float with wheel zoom, click-through 96% depth fade, history restore, and external `images/` storage).
 - **`v2.11b`** (Latest Stable, [Releases](https://github.com/Zedone666/AirSlip/releases) / Tag `v2.11b`)
   Builds on `v2.11` with iOS-style critically damped spring motion: hovering over a click-through note softly scales it to `96%` depth and fades it out, then floats back to `100%` over `420ms` when your cursor leaves; reminder toast cards enter and dismiss with a gentle vertical slide + fade.
 - **`v2.11.0.0`** (Tag `v2.11.0.0`)
@@ -72,7 +72,8 @@ Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both
 ## Shortcuts & Troubleshooting
 
 - **`Ctrl + Alt + N`**: Pop the **Quick Capture** bar anywhere; supports live natural-time parsing (`tomorrow 9am send email`, `in 20m check build`, `daily 08:30 review`), writes directly to your selected note, and restores focus to your previous window.
-- **`Ctrl + Alt + P`**: Toggle transparent mode across all notes. Both global hotkeys can be customized, disabled, or reset to default in **Settings** (custom shortcuts must include at least one of `Ctrl`, `Alt`, or `Shift`).
+- **`Ctrl + Alt + V`**: Pin your clipboard screenshot (`Pin Image`), or press `Ctrl + V` over a note; scroll wheel zooms cleanly, double-click resets to `100%`, and transparent mode applies 96% depth fade.
+- **`Ctrl + Alt + P`**: Toggle transparent mode across all notes. Each global hotkey can be customized, disabled, or reset to default in **Settings** (custom shortcuts must include at least one of `Ctrl`, `Alt`, or `Shift`).
 - **`Enter` / `Shift + Enter`**: Finish editing a task / insert a newline inside a task.
 - **`Alt + Up / Down`**: Move the active task up or down.
 - **`Ctrl + Z`**: Undo the last task deletion or batch cleanup.

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -40,6 +42,11 @@ public class NotesStore
     public string ArchiveDirectory
     {
         get { return Path.Combine(Path.GetDirectoryName(path), "history"); }
+    }
+
+    public string ImagesDirectory
+    {
+        get { return Path.Combine(Path.GetDirectoryName(path), "images"); }
     }
 
     public string SettingsFilePath
@@ -101,6 +108,18 @@ public class NotesStore
         else
         {
             s.lastQuickCaptureNoteId = s.lastQuickCaptureNoteId.Trim();
+        }
+        if (s.pinImageModifiers <= 0 || (s.pinImageModifiers & 0x07) == 0)
+        {
+            s.pinImageModifiers = (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT);
+        }
+        else
+        {
+            s.pinImageModifiers = s.pinImageModifiers & 0x07;
+        }
+        if (s.pinImageKey <= 0 || s.pinImageKey > 255)
+        {
+            s.pinImageKey = (int)System.Windows.Forms.Keys.V;
         }
     }
 
@@ -255,6 +274,18 @@ public class NotesStore
                 }
             }
         }
+        if (note.IsImageNote())
+        {
+            note.imagePath = note.imagePath.Trim();
+            if (note.imageScale <= 0.0 || note.imageScale < 0.25 || note.imageScale > 3.0)
+            {
+                note.imageScale = 1.0;
+            }
+        }
+        else
+        {
+            note.imagePath = null;
+        }
     }
 
     public static void EnsureMetadata(Note note)
@@ -282,6 +313,11 @@ public class NotesStore
         sb.Append(note.color ?? string.Empty);
         sb.Append('|');
         sb.Append(note.fontFamily ?? string.Empty);
+        if (note.IsImageNote())
+        {
+            sb.Append("|IMG:");
+            sb.Append(note.imagePath ?? string.Empty);
+        }
         if (note.tasks != null)
         {
             for (int i = 0; i < note.tasks.Count; i++)
@@ -323,6 +359,10 @@ public class NotesStore
         copy.timerMinutes = source.timerMinutes;
         copy.pomodoroFocusMinutes = source.pomodoroFocusMinutes;
         copy.pomodoroBreakMinutes = source.pomodoroBreakMinutes;
+        copy.imagePath = source.imagePath;
+        copy.imageWidth = source.imageWidth;
+        copy.imageHeight = source.imageHeight;
+        copy.imageScale = source.imageScale;
         copy.tasks = new List<TaskItem>();
         if (source.tasks != null)
         {
@@ -346,8 +386,91 @@ public class NotesStore
         return copy;
     }
 
+    public string SavePinImage(string noteId, Image source, out int naturalW, out int naturalH)
+    {
+        if (source == null)
+        {
+            throw new ArgumentNullException("source");
+        }
+        string safeId = string.IsNullOrWhiteSpace(noteId) ? Guid.NewGuid().ToString("N") : noteId.Trim();
+        naturalW = Math.Max(1, source.Width);
+        naturalH = Math.Max(1, source.Height);
+
+        Directory.CreateDirectory(ImagesDirectory);
+        string fileName = safeId + ".png";
+        string fullPath = Path.Combine(ImagesDirectory, fileName);
+        string tmpPath = fullPath + ".tmp";
+        using (Bitmap normalized = new Bitmap(naturalW, naturalH, PixelFormat.Format32bppArgb))
+        using (Graphics g = Graphics.FromImage(normalized))
+        {
+            g.DrawImage(source, 0, 0, naturalW, naturalH);
+            normalized.Save(tmpPath, ImageFormat.Png);
+        }
+        if (File.Exists(fullPath))
+        {
+            File.Delete(fullPath);
+        }
+        File.Move(tmpPath, fullPath);
+        return "images/" + fileName;
+    }
+
+    public string ResolveImageFullPath(string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return null;
+        }
+        string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Trim();
+        if (Path.IsPathRooted(normalized))
+        {
+            return null;
+        }
+        string baseDir = Path.GetFullPath(Path.GetDirectoryName(path));
+        if (!baseDir.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+        {
+            baseDir += Path.DirectorySeparatorChar;
+        }
+        string candidate = Path.GetFullPath(Path.Combine(baseDir, normalized));
+        if (!candidate.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return candidate;
+    }
+
+    public Bitmap LoadPinImage(string relativePath)
+    {
+        string fullPath = ResolveImageFullPath(relativePath);
+        if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
+        {
+            return null;
+        }
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(fullPath);
+            using (MemoryStream ms = new MemoryStream(bytes))
+            using (Image img = Image.FromStream(ms))
+            {
+                Bitmap copy = new Bitmap(Math.Max(1, img.Width), Math.Max(1, img.Height), PixelFormat.Format32bppPArgb);
+                using (Graphics g = Graphics.FromImage(copy))
+                {
+                    g.DrawImage(img, 0, 0, copy.Width, copy.Height);
+                }
+                return copy;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static string FormatPlainText(Note note)
     {
+        if (note != null && note.IsImageNote())
+        {
+            return Lang.T("[贴图便签] ", "[Pinned Image] ") + note.imageWidth + "x" + note.imageHeight;
+        }
         if (note == null || note.tasks == null || note.tasks.Count == 0)
         {
             return Lang.T("(空白便签)", "(Empty note)");

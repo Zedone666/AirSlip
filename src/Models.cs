@@ -62,6 +62,10 @@ public class Note
     private int pomodoroFocusMinutesField;
     private int pomodoroBreakMinutesField;
     private List<TaskItem> tasksField;
+    private string imagePathField;
+    private int imageWidthField;
+    private int imageHeightField;
+    private double imageScaleField;
 
     public string id
     {
@@ -176,6 +180,35 @@ public class Note
         get { return tasksField; }
         set { tasksField = value; }
     }
+
+    public string imagePath
+    {
+        get { return imagePathField; }
+        set { imagePathField = value; }
+    }
+
+    public int imageWidth
+    {
+        get { return imageWidthField; }
+        set { imageWidthField = value; }
+    }
+
+    public int imageHeight
+    {
+        get { return imageHeightField; }
+        set { imageHeightField = value; }
+    }
+
+    public double imageScale
+    {
+        get { return imageScaleField; }
+        set { imageScaleField = value; }
+    }
+
+    public bool IsImageNote()
+    {
+        return !string.IsNullOrWhiteSpace(imagePathField);
+    }
 }
 
 public class OverlayTaskLayout
@@ -204,6 +237,9 @@ public class AppSettings
     private int quickCaptureModifiersField;
     private int quickCaptureKeyField;
     private string lastQuickCaptureNoteIdField;
+    private bool pinImageDisabledField;
+    private int pinImageModifiersField;
+    private int pinImageKeyField;
 
     public bool muteReminders
     {
@@ -281,6 +317,24 @@ public class AppSettings
     {
         get { return lastQuickCaptureNoteIdField; }
         set { lastQuickCaptureNoteIdField = value; }
+    }
+
+    public bool pinImageDisabled
+    {
+        get { return pinImageDisabledField; }
+        set { pinImageDisabledField = value; }
+    }
+
+    public int pinImageModifiers
+    {
+        get { return pinImageModifiersField; }
+        set { pinImageModifiersField = value; }
+    }
+
+    public int pinImageKey
+    {
+        get { return pinImageKeyField; }
+        set { pinImageKeyField = value; }
     }
 }
 

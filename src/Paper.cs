@@ -2235,6 +2235,26 @@ public class Paper : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.V))
+        {
+            TextBox activeTb = ActiveControl as TextBox;
+            bool hasImage = false;
+            try
+            {
+                hasImage = Clipboard.ContainsImage() || Clipboard.ContainsFileDropList();
+            }
+            catch
+            {
+                hasImage = false;
+            }
+            if (hasImage && (activeTb == null || !Clipboard.ContainsText()))
+            {
+                if (app.PinClipboardImage() != null)
+                {
+                    return true;
+                }
+            }
+        }
         if (keyData == (Keys.Control | Keys.Z) && undoBarActive)
         {
             TextBox tb = ActiveControl as TextBox;

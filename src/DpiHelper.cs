@@ -186,6 +186,7 @@ public sealed class GlobalHotkeyWindow : NativeWindow, IDisposable
     private const int WM_HOTKEY = 0x0312;
     public const int DefaultOverlayHotkeyId = 0x5A4E;
     public const int QuickCaptureHotkeyId = 0x5A4F;
+    public const int PinImageHotkeyId = 0x5A50;
     private const uint MOD_NOREPEAT = 0x4000;
 
     private readonly Action callback;
