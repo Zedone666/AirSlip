@@ -26,7 +26,7 @@ public static class Program
             {
                 msg += Lang.T("\r\n\r\n已记录错误日志：\r\n", "\r\n\r\nError log saved to:\r\n") + logPath;
             }
-            MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(msg, Lang.T("浮笺 · AirSlip", "AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
 
         AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
@@ -46,6 +46,7 @@ public static class Program
             {
                 if (!created)
                 {
+                    DpiHelper.AllowAnyForegroundWindow();
                     reopen.Set();
                     return 0;
                 }
@@ -86,12 +87,12 @@ public static class Program
                 catch (Exception ex)
                 {
                     string logPath = AppLogger.LogException("Startup fatal error", ex, null);
-                    string msg = Lang.T("无法打开便签：", "Failed to open Sticky Notes: ") + ex.Message;
+                    string msg = Lang.T("无法打开便签：", "Failed to open AirSlip: ") + ex.Message;
                     if (!string.IsNullOrEmpty(logPath))
                     {
                         msg += Lang.T("\r\n\r\n日志路径：", "\r\n\r\nLog path: ") + logPath;
                     }
-                    MessageBox.Show(msg, Lang.T("桌面便签", "Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(msg, Lang.T("浮笺 · AirSlip", "AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
             }
@@ -102,6 +103,7 @@ public static class Program
     {
         try
         {
+            report = Path.GetFullPath(report);
             string dataPath = report + ".data";
             CleanupTestArtifacts(dataPath);
 
@@ -308,10 +310,13 @@ public static class Program
             VerifyV210Theme(report);
             VerifyProductivityFeatures(report + ".prod.data", report);
             VerifyBilingualEnglish(report + ".en.data", report);
+            VerifyQuickCapture(report + ".qc.data", report);
+            VerifyPinImages(report + ".pin.data", report);
+            VerifyLaunchReopen(report + ".reopen.data", report);
 
             File.WriteAllText(
                 report,
-                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified.",
+                "PASS: PerMonitorV2 manifest enabled, borderless notes verified, persisted task deletion & LostFocus cleanup verified, dynamic multiline height verified, width & opacity/contrast persistence verified, debounced save & import deduplication verified, archive pruning verified, transparent overlay, hover auto-fade, real-time bg sensing & hit tests verified, history viewer & selective restore/overwrite verified, timer (countdown/stopwatch/pomodoro) & scheduled reminders/toast/mute verified, v2.9 polish verified, v2.10 rounded UI, adaptive check/toast themes & title/collapse/sort/clear-undo/markdown verified, v2.11 bilingual Chinese/English verified, v2.11b iOS depth micro-scale spring & toast animation verified, v3.0 Quick Capture & AirSlip branding verified, v3.0 Pin Image Notes verified, launch/reopen restore & tray history verified.",
                 Encoding.UTF8);
             return 0;
         }
@@ -1725,7 +1730,7 @@ public static class Program
                     throw new InvalidOperationException("English DesktopNotes did not initialize cleanly.");
                 }
                 Paper p = app.Papers[0];
-                if (p.Text != "Desktop Sticky Notes" || p.TimerController.FormatModeLabel() != "Pomo")
+                if (p.Text != "AirSlip" || p.TimerController.FormatModeLabel() != "Pomo")
                 {
                     throw new InvalidOperationException("Paper English localization mismatch.");
                 }
@@ -1772,12 +1777,12 @@ public static class Program
 
                 // Verify live language switch Zh <-> En
                 app.ChangeLanguagePreference(Lang.ModeZh);
-                if (Lang.IsEnglish || p.Text != "桌面便签")
+                if (Lang.IsEnglish || p.Text != "浮笺 · AirSlip")
                 {
                     throw new InvalidOperationException("Live switch to Chinese failed.");
                 }
                 app.ChangeLanguagePreference(Lang.ModeEn);
-                if (!Lang.IsEnglish || p.Text != "Desktop Sticky Notes")
+                if (!Lang.IsEnglish || p.Text != "AirSlip")
                 {
                     throw new InvalidOperationException("Live switch back to English failed.");
                 }
@@ -1879,6 +1884,534 @@ public static class Program
         finally
         {
             Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyQuickCapture(string path, string reportPrefix)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        string settingsPath = path + ".settings.json";
+        if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        string archiveDir = Path.Combine(Path.GetDirectoryName(path), "history");
+        if (Directory.Exists(archiveDir)) Directory.Delete(archiveDir, true);
+
+        DateTime baseline = new DateTime(2026, 12, 8, 8, 15, 0, DateTimeKind.Local);
+        Lang.SetPreference(Lang.ModeZh);
+        try
+        {
+            QuickCaptureParseResult r1 = QuickCaptureParser.Parse("30分钟后 开会", baseline);
+            if (!r1.HasReminder || r1.CleanText != "开会" || r1.RemindAt != baseline.AddMinutes(30))
+            {
+                throw new InvalidOperationException("CN relative QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r2 = QuickCaptureParser.Parse("半小时后喝水", baseline);
+            if (!r2.HasReminder || r2.CleanText != "喝水" || r2.RemindAt != baseline.AddMinutes(30))
+            {
+                throw new InvalidOperationException("CN half-hour compact QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r3 = QuickCaptureParser.Parse("明天 9:00 交实验报告", baseline);
+            if (!r3.HasReminder || r3.CleanText != "交实验报告" || r3.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("CN day+time QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r4 = QuickCaptureParser.Parse("明天9点开会", baseline);
+            if (!r4.HasReminder || r4.CleanText != "开会" || r4.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("CN compact clock QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r5 = QuickCaptureParser.Parse("工作日 09:30 站会", baseline);
+            if (!r5.HasReminder || r5.CleanText != "站会" || r5.Repeat != ReminderSchedule.RepeatWeekdays)
+            {
+                throw new InvalidOperationException("CN recurring QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r6 = QuickCaptureParser.Parse("in 20m check build", baseline);
+            if (!r6.HasReminder || r6.CleanText != "check build" || r6.RemindAt != baseline.AddMinutes(20))
+            {
+                throw new InvalidOperationException("EN relative QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r7 = QuickCaptureParser.Parse("tomorrow 9am send email", baseline);
+            if (!r7.HasReminder || r7.CleanText != "send email" || r7.RemindAt != new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Local))
+            {
+                throw new InvalidOperationException("EN day+time QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult r8 = QuickCaptureParser.Parse("daily 08:30 review", baseline);
+            if (!r8.HasReminder || r8.CleanText != "review" || r8.Repeat != ReminderSchedule.RepeatDaily)
+            {
+                throw new InvalidOperationException("EN recurring QuickCapture parse failed.");
+            }
+
+            QuickCaptureParseResult rPlain = QuickCaptureParser.Parse("买2个苹果", baseline);
+            if (rPlain.HasReminder || rPlain.CleanText != "买2个苹果")
+            {
+                throw new InvalidOperationException("Plain text false-triggered reminder parser.");
+            }
+
+            NotesStore store = new NotesStore(path, settingsPath);
+            Note initNote = new Note();
+            initNote.color = "#fdfbd4";
+            initNote.title = "工作清单";
+            initNote.tasks = new List<TaskItem> { new TaskItem { text = "原有任务", done = false } };
+            NotesStore.EnsureMetadata(initNote);
+            store.Save(new List<Note> { initNote });
+
+            using (DesktopNotes app = new DesktopNotes(store, null, true))
+            {
+                // 1. Capture onto existing transparent note with reminder
+                Paper p = app.Papers[0];
+                p.SetClickThrough(true);
+                Application.DoEvents();
+
+                TaskItem captured = app.CaptureQuickTask(
+                    initNote.id,
+                    r3.CleanText,
+                    true,
+                    r3.RemindAt,
+                    r3.Repeat);
+                if (captured == null ||
+                    p.Data.tasks.Count != 2 ||
+                    p.Data.tasks[1].text != "交实验报告" ||
+                    string.IsNullOrEmpty(p.Data.tasks[1].remindAt) ||
+                    app.Settings.lastQuickCaptureNoteId != p.Data.id)
+                {
+                    throw new InvalidOperationException("CaptureQuickTask did not append task/reminder onto target note.");
+                }
+
+                // 2. Capture onto "+ New Note" (null id)
+                TaskItem createdTask = app.CaptureQuickTask(null, "新灵感记录", false, DateTime.MinValue, ReminderSchedule.RepeatNone);
+                if (createdTask == null || app.Papers.Count != 2 || app.Papers[1].Data.tasks[0].text != "新灵感记录")
+                {
+                    throw new InvalidOperationException("CaptureQuickTask did not create a new note when target id was null.");
+                }
+
+                // 3. Persist Quick Capture hotkey preferences via Settings
+                bool hkReg, qcReg;
+                app.ApplySettings(
+                    app.Settings.muteReminders,
+                    !app.Settings.hoverFadeDisabled,
+                    app.Settings.language,
+                    app.Settings.defaultColor,
+                    app.Settings.defaultFontFamily,
+                    true,
+                    app.Settings.hotkeyModifiers,
+                    app.Settings.hotkeyKey,
+                    false,
+                    (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                    (int)Keys.Q,
+                    app.Settings.customDataDir,
+                    out hkReg,
+                    out qcReg);
+
+                // 4. Render Light & Dark QuickCaptureForm previews
+                List<QuickCaptureTargetItem> targets = app.BuildQuickCaptureTargets();
+                using (QuickCaptureForm qfLight = new QuickCaptureForm(targets, initNote.id, null, null, true, false))
+                {
+                    qfLight.Show();
+                    qfLight.SetInputTextForTest("明天 9:00 交实验报告");
+                    Application.DoEvents();
+                    using (Bitmap qb = qfLight.RenderToBitmap())
+                    using (Bitmap qc = new Bitmap(qb.Width + 48, qb.Height + 48))
+                    using (Graphics qg = Graphics.FromImage(qc))
+                    {
+                        qg.Clear(Color.FromArgb(238, 241, 246));
+                        qg.DrawImageUnscaled(qb, 24, 24);
+                        qc.Save(reportPrefix + ".quick-capture-light.png", ImageFormat.Png);
+                    }
+                    qfLight.Close();
+                }
+
+                Lang.SetPreference(Lang.ModeEn);
+                using (QuickCaptureForm qfDark = new QuickCaptureForm(app.BuildQuickCaptureTargets(), initNote.id, null, null, true, true))
+                {
+                    qfDark.Show();
+                    qfDark.SetInputTextForTest("tomorrow 9am send email");
+                    Application.DoEvents();
+                    using (Bitmap qb = qfDark.RenderToBitmap())
+                    using (Bitmap qc = new Bitmap(qb.Width + 48, qb.Height + 48))
+                    using (Graphics qg = Graphics.FromImage(qc))
+                    {
+                        qg.Clear(Color.FromArgb(24, 27, 34));
+                        qg.DrawImageUnscaled(qb, 24, 24);
+                        qc.Save(reportPrefix + ".quick-capture-dark.png", ImageFormat.Png);
+                    }
+                    qfDark.Close();
+                }
+            }
+
+            AppSettings reloaded = store.ReadSettings();
+            if (!reloaded.quickCaptureDisabled || reloaded.quickCaptureKey != (int)Keys.Q)
+            {
+                throw new InvalidOperationException("Quick Capture hotkey settings did not persist cleanly.");
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyPinImages(string path, string reportPrefix)
+    {
+        if (File.Exists(path)) File.Delete(path);
+        string settingsPath = path + ".settings.json";
+        if (File.Exists(settingsPath)) File.Delete(settingsPath);
+        string dir = Path.GetDirectoryName(path);
+        string archiveDir = Path.Combine(dir, "history");
+        string imagesDir = Path.Combine(dir, "images");
+        if (Directory.Exists(archiveDir)) Directory.Delete(archiveDir, true);
+        if (Directory.Exists(imagesDir)) Directory.Delete(imagesDir, true);
+
+        Lang.SetPreference(Lang.ModeZh);
+        try
+        {
+            NotesStore store = new NotesStore(path, settingsPath);
+            using (Bitmap sample = new Bitmap(320, 200, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(sample))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (LinearGradientBrush bg = new LinearGradientBrush(
+                    new Rectangle(0, 0, 320, 200),
+                    Color.FromArgb(245, 249, 255),
+                    Color.FromArgb(224, 236, 252),
+                    45f))
+                {
+                    g.FillRectangle(bg, 0, 0, 320, 200);
+                }
+                using (SolidBrush bar1 = new SolidBrush(Color.FromArgb(74, 134, 232)))
+                using (SolidBrush bar2 = new SolidBrush(Color.FromArgb(56, 178, 138)))
+                using (SolidBrush ink = new SolidBrush(Color.FromArgb(38, 48, 66)))
+                using (Font f = new Font(Lang.UiFontName, 14f, FontStyle.Bold, GraphicsUnit.Pixel))
+                {
+                    g.FillRectangle(bar1, 36, 92, 44, 72);
+                    g.FillRectangle(bar2, 98, 58, 44, 106);
+                    g.FillRectangle(bar1, 160, 74, 44, 90);
+                    g.DrawString("AirSlip 贴图示例 320x200", f, ink, 34f, 22f);
+                }
+
+                string createdId;
+                using (DesktopNotes app = new DesktopNotes(store, null, true))
+                {
+                    PinImageForm pin = app.PinImageFromBitmap(sample);
+                    if (pin == null || !pin.Data.IsImageNote())
+                    {
+                        throw new InvalidOperationException("PinImageFromBitmap did not create image note.");
+                    }
+                    createdId = pin.Data.id;
+
+                    string diskFile = store.ResolveImageFullPath(pin.Data.imagePath);
+                    if (string.IsNullOrEmpty(diskFile) || !File.Exists(diskFile))
+                    {
+                        throw new InvalidOperationException("Pinned image PNG file missing on disk.");
+                    }
+                    if (pin.Data.imageWidth != 320 || pin.Data.imageHeight != 200)
+                    {
+                        throw new InvalidOperationException("Pinned image natural dimensions mismatch.");
+                    }
+                    app.FlushPendingSave();
+                    string rawJson = File.ReadAllText(path);
+                    if (rawJson.Length >= 4096)
+                    {
+                        throw new InvalidOperationException("notes.json unexpectedly large for image note: " + rawJson.Length);
+                    }
+
+                    using (Bitmap nb = pin.RenderToBitmap())
+                    using (Bitmap nc = new Bitmap(nb.Width + 48, nb.Height + 48))
+                    using (Graphics ng = Graphics.FromImage(nc))
+                    {
+                        ng.Clear(Color.FromArgb(231, 234, 240));
+                        ng.DrawImageUnscaled(nb, 24, 24);
+                        nc.Save(reportPrefix + ".pin-image-normal.png", ImageFormat.Png);
+                    }
+
+                    pin.AdjustScale(1.25);
+                    if (pin.Width <= 350)
+                    {
+                        throw new InvalidOperationException("PinImageForm zoom-in did not grow width.");
+                    }
+                    pin.ResetScale();
+                    if (Math.Abs(pin.Data.imageScale - 1.0) > 0.001)
+                    {
+                        throw new InvalidOperationException("PinImageForm ResetScale failed.");
+                    }
+
+                    pin.SetClickThrough(true);
+                    Application.DoEvents();
+                    pin.Overlay.ApplyFadeImmediateForTest(1.0, false);
+                    if (pin.Overlay.CurrentScale < 0.955 || pin.Overlay.CurrentScale > 0.965 || pin.Overlay.CurrentAlpha > 40)
+                    {
+                        throw new InvalidOperationException("PinImageOverlay hover fade + 96% scale failed.");
+                    }
+                    using (Bitmap ob = pin.Overlay.RenderCurrentFrame())
+                    using (Bitmap oc = new Bitmap(ob.Width + 48, ob.Height + 48))
+                    using (Graphics og = Graphics.FromImage(oc))
+                    {
+                        og.Clear(Color.FromArgb(28, 32, 40));
+                        og.DrawImageUnscaled(ob, 24, 24);
+                        oc.Save(reportPrefix + ".pin-image-overlay.png", ImageFormat.Png);
+                    }
+                    pin.Overlay.ApplyFadeImmediateForTest(0.0, false);
+                    if (Math.Abs(pin.Overlay.CurrentScale - 1.0) > 0.001)
+                    {
+                        throw new InvalidOperationException("PinImageOverlay restore to 100% scale failed.");
+                    }
+                    pin.SetClickThrough(false);
+
+                    // Close to History & verify History thumbnail card + reopen
+                    pin.Data.closed = true;
+                    pin.HideNote();
+                    app.Save();
+                    app.ArchiveNow();
+
+                    using (HistoryForm hf = new HistoryForm(app))
+                    {
+                        hf.RefreshData();
+                        hf.Show();
+                        Application.DoEvents();
+                        using (Bitmap hb = new Bitmap(hf.Width, hf.Height))
+                        {
+                            hf.DrawToBitmap(hb, new Rectangle(Point.Empty, hf.Size));
+                            hb.Save(reportPrefix + ".pin-image-history.png", ImageFormat.Png);
+                        }
+                        hf.AllowRealClose();
+                    }
+
+                    app.ReopenAnyNote(pin.Data);
+                    if (pin.Data.closed || !pin.NoteVisible)
+                    {
+                        throw new InvalidOperationException("ReopenAnyNote did not reopen pinned image.");
+                    }
+
+                    bool hkReg, qcReg, pinReg;
+                    app.ApplySettings(
+                        app.Settings.muteReminders,
+                        !app.Settings.hoverFadeDisabled,
+                        app.Settings.language,
+                        app.Settings.defaultColor,
+                        app.Settings.defaultFontFamily,
+                        true,
+                        app.Settings.hotkeyModifiers,
+                        app.Settings.hotkeyKey,
+                        true,
+                        app.Settings.quickCaptureModifiers,
+                        app.Settings.quickCaptureKey,
+                        false,
+                        (int)(GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_SHIFT),
+                        (int)Keys.B,
+                        app.Settings.customDataDir,
+                        out hkReg,
+                        out qcReg,
+                        out pinReg);
+                }
+
+                // Reload in fresh app instance
+                using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+                {
+                    if (app2.PinImages.Count != 1 || app2.PinImages[0].Data.id != createdId)
+                    {
+                        throw new InvalidOperationException("Pinned image did not reload cleanly across restart.");
+                    }
+                }
+            }
+
+            AppSettings reloadedSet = store.ReadSettings();
+            if (!reloadedSet.pinImageDisabled || reloadedSet.pinImageKey != (int)Keys.B)
+            {
+                throw new InvalidOperationException("Pin Image hotkey settings did not persist cleanly.");
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+        }
+    }
+
+    private static void VerifyLaunchReopen(string dataPath, string reportPrefix)
+    {
+        CleanupTestArtifacts(dataPath);
+        string settingsPath = Path.Combine(Path.GetDirectoryName(dataPath) ?? ".", "reopen_settings.json");
+        try
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.Delete(settingsPath);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            Lang.SetPreference(Lang.ModeZh);
+            NotesStore store = new NotesStore(dataPath, settingsPath);
+
+            // 1. Create two notes, close A then close B; fresh launch must reopen B (most recently closed).
+            string idA;
+            string idB;
+            using (DesktopNotes app1 = new DesktopNotes(store, null, true))
+            {
+                Paper paperA = app1.Papers[0];
+                paperA.AddTask().Text = "便签 A";
+                idA = paperA.Data.id;
+
+                Paper paperB = app1.Add(DesktopNotes.Colors[1]);
+                paperB.AddTask().Text = "便签 B（最近关闭）";
+                idB = paperB.Data.id;
+
+                paperA.ClosePaper();
+                Thread.Sleep(30);
+                paperB.ClosePaper();
+                if (string.IsNullOrEmpty(paperA.Data.closedAt) ||
+                    string.IsNullOrEmpty(paperB.Data.closedAt) ||
+                    paperA.Data.closedAt == paperB.Data.closedAt)
+                {
+                    throw new InvalidOperationException("ClosePaper did not record distinct closedAt timestamps.");
+                }
+            }
+
+            // Cold start with all notes closed
+            using (DesktopNotes app2 = new DesktopNotes(store, null, true))
+            {
+                if (app2.Papers.Count != 1 || app2.Papers[0].Data.id != idB)
+                {
+                    throw new InvalidOperationException("Cold start did not reopen the most recently closed note B.");
+                }
+                Paper restoredB = app2.Papers[0];
+                if (restoredB.Data.closed || !string.IsNullOrEmpty(restoredB.Data.closedAt) || !restoredB.Visible)
+                {
+                    throw new InvalidOperationException("Reopened note B did not clear closed/closedAt or become visible.");
+                }
+
+                // A must remain closed
+                List<Note> closed = app2.GetClosedNotes();
+                if (closed.Count != 1 || closed[0].id != idA)
+                {
+                    throw new InvalidOperationException("Older closed note A did not remain in closed list.");
+                }
+
+                // 2. Close B again while running -> ReopenFromLaunch restores B immediately
+                restoredB.ClosePaper();
+                if (restoredB.Visible || !restoredB.Data.closed)
+                {
+                    throw new InvalidOperationException("ClosePaper did not close B.");
+                }
+                app2.ReopenFromLaunch();
+                if (restoredB.Data.closed || !restoredB.Visible || restoredB.WindowState == FormWindowState.Minimized)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch did not restore recently closed note B.");
+                }
+
+                // 3. Default keepTransparentOnReopen == false: ReopenFromLaunch exits transparent mode
+                app2.SetOverlayMode(true);
+                if (!app2.HasClickThrough || !restoredB.ClickThrough)
+                {
+                    throw new InvalidOperationException("SetOverlayMode(true) failed before ReopenFromLaunch test.");
+                }
+                app2.ReopenFromLaunch();
+                if (app2.HasClickThrough || restoredB.ClickThrough || !restoredB.Visible)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch did not exit transparent mode when configured to exit.");
+                }
+
+                // Render zh SettingsForm with new checkbox
+                using (SettingsForm sfZh = new SettingsForm(app2, true))
+                {
+                    sfZh.Show();
+                    Application.DoEvents();
+                    using (Bitmap bmp = sfZh.RenderToBitmap())
+                    {
+                        bmp.Save(reportPrefix + ".reopen-settings-zh.png", ImageFormat.Png);
+                    }
+                    sfZh.Close();
+                }
+
+                // 4. Configure keepTransparentOnReopen == true via ApplySettings(exitTransparentOnReopen: false)
+                bool hkReg, qcReg, pinReg;
+                app2.ApplySettings(
+                    app2.Settings.muteReminders,
+                    !app2.Settings.hoverFadeDisabled,
+                    false,
+                    Lang.ModeEn,
+                    app2.Settings.defaultColor,
+                    app2.Settings.defaultFontFamily,
+                    true,
+                    app2.Settings.hotkeyModifiers,
+                    app2.Settings.hotkeyKey,
+                    true,
+                    app2.Settings.quickCaptureModifiers,
+                    app2.Settings.quickCaptureKey,
+                    true,
+                    app2.Settings.pinImageModifiers,
+                    app2.Settings.pinImageKey,
+                    app2.Settings.customDataDir,
+                    out hkReg,
+                    out qcReg,
+                    out pinReg);
+
+                if (!store.ReadSettings().keepTransparentOnReopen)
+                {
+                    throw new InvalidOperationException("keepTransparentOnReopen setting did not persist.");
+                }
+
+                // Render en SettingsForm with new checkbox
+                using (SettingsForm sfEn = new SettingsForm(app2, true))
+                {
+                    sfEn.Show();
+                    Application.DoEvents();
+                    using (Bitmap bmp = sfEn.RenderToBitmap())
+                    {
+                        bmp.Save(reportPrefix + ".reopen-settings-en.png", ImageFormat.Png);
+                    }
+                    sfEn.Close();
+                }
+
+                Paper paperC = app2.Add(DesktopNotes.Colors[2]);
+                paperC.HideNote();
+                restoredB.SetClickThrough(true);
+                app2.ReopenFromLaunch();
+                if (!restoredB.ClickThrough || !paperC.Visible)
+                {
+                    throw new InvalidOperationException("ReopenFromLaunch with keepTransparentOnReopen=true failed to keep B transparent or surface hidden C.");
+                }
+
+                // 5. Verify ShowHistoryWindow opens cleanly
+                app2.ShowHistoryWindow();
+                Application.DoEvents();
+            }
+
+            // 6. Legacy closed notes without closedAt -> falls back to last closed note
+            string legacyClosedJson = "["
+                + "{\"id\":\"legacy1\",\"color\":\"#fdfbd4\",\"x\":40,\"y\":40,\"closed\":true,\"tasks\":[{\"text\":\"旧关闭1\",\"done\":false}]},"
+                + "{\"id\":\"legacy2\",\"color\":\"#fdfbd4\",\"x\":80,\"y\":80,\"closed\":true,\"tasks\":[{\"text\":\"旧关闭2\",\"done\":false}]}"
+                + "]";
+            store.Save(store.Parse(legacyClosedJson));
+            using (DesktopNotes appLegacy = new DesktopNotes(store, null, true))
+            {
+                if (appLegacy.Papers.Count != 1 || appLegacy.Papers[0].Data.id != "legacy2" || !appLegacy.Papers[0].Visible)
+                {
+                    throw new InvalidOperationException("Legacy closed notes fallback did not reopen last closed note.");
+                }
+            }
+        }
+        finally
+        {
+            Lang.SetPreference(Lang.ModeAuto);
+            try
+            {
+                if (File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
+                }
+            }
+            catch
+            {
+            }
         }
     }
 }

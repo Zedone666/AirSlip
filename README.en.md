@@ -1,8 +1,8 @@
-# Desktop Sticky Notes
+# AirSlip · 浮笺
 
 [简体中文](README.md) | English
 
-A lightweight, quiet, zero-install desktop sticky notes app for Windows (single `.exe` around 350 KB) with **transparent click-through mode**, **iOS-style depth micro-scale hover fade**, **built-in countdown / Pomodoro / stopwatch timers**, **recurring reminders**, **history snapshots & cloud-sync support**, and **live Simplified Chinese / English switching**.
+A lightweight, quiet, zero-install desktop sticky notes app for Windows (single `.exe` around 400 KB) featuring **Quick Capture (`Ctrl + Alt + N`)**, **Pin Clipboard Images (`Ctrl + Alt + V`)**, **transparent click-through mode with iOS-style depth micro-scale hover fade**, **built-in countdown / Pomodoro / stopwatch timers**, **recurring reminders**, **history snapshots & cloud-sync support**, and **live Simplified Chinese / English switching**.
 
 > **Data & Privacy**: Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client. The app itself performs no network uploads.
 
@@ -18,9 +18,11 @@ A lightweight, quiet, zero-install desktop sticky notes app for Windows (single 
 
 ## Download
 
-Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both English / Chinese manuals) from **[GitHub Releases](https://github.com/Zedone666/Stickers/releases)**, unzip anywhere, and double-click to run—no installation required.
+Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both English / Chinese manuals) from **[GitHub Releases](https://github.com/Zedone666/AirSlip/releases)**, unzip anywhere, and double-click to run—no installation required.
 
-- **`v2.11b`** (Latest, [Releases](https://github.com/Zedone666/Stickers/releases) / Tag `v2.11b`)
+- **`v3.0.0-beta.1`** (Latest Beta Release, [Releases](https://github.com/Zedone666/AirSlip/releases) / Tag `v3.0.0-beta.1`)
+  Rebranded as **AirSlip**, adding **`Ctrl + Alt + N` Quick Capture** (live local time parsing + focus return) and **`Ctrl + Alt + V` Pin Clipboard Image** (borderless rounded image float with wheel zoom, click-through 96% depth fade, history restore, and external `images/` storage); also adds instant foreground surfacing on relaunch (auto-restoring the most recently closed note if all were closed, with a Settings toggle for exiting transparent mode on reopen) and left-click tray access to History.
+- **`v2.11b`** (Latest Stable, [Releases](https://github.com/Zedone666/AirSlip/releases) / Tag `v2.11b`)
   Builds on `v2.11` with iOS-style critically damped spring motion: hovering over a click-through note softly scales it to `96%` depth and fades it out, then floats back to `100%` over `420ms` when your cursor leaves; reminder toast cards enter and dismiss with a gentle vertical slide + fade.
 - **`v2.11.0.0`** (Tag `v2.11.0.0`)
   Full Simplified Chinese / English bilingual edition without depth micro-scale motion.
@@ -53,11 +55,11 @@ Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both
 
 | Action | Visibility | Built-In Timer | Task Reminders | How to Restore |
 | :--- | :--- | :--- | :--- | :--- |
-| **Minimize (`—`)** | Hidden | Keeps running | Keeps running | Double-click tray icon or Tray -> **Show All** |
-| **Close (`×`)** | Moved to Closed Notes | Paused | Keeps running | **History & Snapshots -> Closed Notes** or Tray -> **Reopen Closed Notes** |
+| **Minimize (`—`)** | Hidden | Keeps running | Keeps running | Relaunch `StickyNotes.exe` or Tray -> **Show All** |
+| **Close (`×`)** | Moved to Closed Notes | Paused | Keeps running | Left-click tray icon (**History & Snapshots -> Closed Notes**) or Tray -> **Reopen Closed Notes** (also auto-restores the last closed note on relaunch when all are closed) |
 | **Right-click -> Delete Note** | Removed from list | Stopped | Removed | Auto-archived before deletion; recover from **History & Snapshots -> Snapshots** |
 
-> **Tray Tips**: The tray right-click menu provides **Show All**, **Hide All**, **Reopen Closed Notes**, **Archive Now**, and **Import Notes...**. Note that **double-clicking the tray icon only restores unclosed notes** (minimized or behind windows); notes closed with `×` must be restored via History or **Reopen Closed Notes**.
+> **Tray & Relaunch Tips**: Left-click the tray icon to open **History & Snapshots** directly; right-click for **Show All**, **Hide All**, **Reopen Closed Notes**, **Archive Now**, and **Import Notes...**. Relaunching `StickyNotes.exe` immediately pops active notes to the front (or restores the most recently closed note if all were closed, exiting transparent mode by default—configurable in Settings).
 
 ### Archives, Backups & Import
 
@@ -70,7 +72,9 @@ Grab the latest `StickyNotes-Windows.zip` (containing `StickyNotes.exe` and both
 
 ## Shortcuts & Troubleshooting
 
-- **`Ctrl + Alt + P`**: Toggle transparent mode across all notes. Can be disabled or reset to default in **Settings**; custom shortcuts must include at least one of `Ctrl`, `Alt`, or `Shift`.
+- **`Ctrl + Alt + N`**: Pop the **Quick Capture** bar anywhere; supports live natural-time parsing (`tomorrow 9am send email`, `in 20m check build`, `daily 08:30 review`), writes directly to your selected note, and restores focus to your previous window.
+- **`Ctrl + Alt + V`**: Pin your clipboard screenshot (`Pin Image`), or press `Ctrl + V` over a note; scroll wheel zooms cleanly, double-click resets to `100%`, and transparent mode applies 96% depth fade.
+- **`Ctrl + Alt + P`**: Toggle transparent mode across all notes. Each global hotkey can be customized, disabled, or reset to default in **Settings** (custom shortcuts must include at least one of `Ctrl`, `Alt`, or `Shift`).
 - **`Enter` / `Shift + Enter`**: Finish editing a task / insert a newline inside a task.
 - **`Alt + Up / Down`**: Move the active task up or down.
 - **`Ctrl + Z`**: Undo the last task deletion or batch cleanup.

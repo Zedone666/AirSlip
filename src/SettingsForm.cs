@@ -14,6 +14,7 @@ public class SettingsForm : Form
     private readonly CheckBox startupCheck;
     private readonly CheckBox muteCheck;
     private readonly CheckBox hoverFadeCheck;
+    private readonly CheckBox exitTransparentOnReopenCheck;
     private readonly ComboBox languageBox;
     private readonly ComboBox defaultColorBox;
     private readonly ComboBox defaultFontBox;
@@ -23,6 +24,16 @@ public class SettingsForm : Form
     private readonly TextBox hotkeyBox;
     private readonly Button hotkeyResetBtn;
     private readonly Label hotkeyStatusLabel;
+
+    private readonly CheckBox qcHotkeyEnabledCheck;
+    private readonly TextBox qcHotkeyBox;
+    private readonly Button qcHotkeyResetBtn;
+    private readonly Label qcHotkeyStatusLabel;
+
+    private readonly CheckBox pinHotkeyEnabledCheck;
+    private readonly TextBox pinHotkeyBox;
+    private readonly Button pinHotkeyResetBtn;
+    private readonly Label pinHotkeyStatusLabel;
 
     private readonly TextBox dataDirBox;
     private readonly Button browseDirBtn;
@@ -40,6 +51,10 @@ public class SettingsForm : Form
     private bool initialStartupEnabled;
     private uint pendingModifiers;
     private Keys pendingKey;
+    private uint pendingQcModifiers;
+    private Keys pendingQcKey;
+    private uint pendingPinModifiers;
+    private Keys pendingPinKey;
     private string pendingCustomDir;
 
     public SettingsForm(DesktopNotes ownerApp, bool testing)
@@ -50,7 +65,7 @@ public class SettingsForm : Form
         fontFamilies = new List<string>();
 
         AutoScaleMode = AutoScaleMode.None;
-        Text = Lang.T("桌面便签设置", "Desktop Sticky Notes Settings");
+        Text = Lang.T("浮笺 · AirSlip 设置", "AirSlip Settings");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -72,6 +87,10 @@ public class SettingsForm : Form
         AppSettings cur = app.Settings;
         pendingModifiers = (uint)cur.hotkeyModifiers;
         pendingKey = (Keys)cur.hotkeyKey;
+        pendingQcModifiers = (uint)cur.quickCaptureModifiers;
+        pendingQcKey = (Keys)cur.quickCaptureKey;
+        pendingPinModifiers = (uint)cur.pinImageModifiers;
+        pendingPinKey = (Keys)cur.pinImageKey;
         pendingCustomDir = cur.customDataDir;
         initialStartupEnabled = !testingMode && StartupManager.IsEnabled();
 
@@ -112,6 +131,14 @@ public class SettingsForm : Form
         hoverFadeCheck.ForeColor = Color.FromArgb(52, 48, 44);
         hoverFadeCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
         Controls.Add(hoverFadeCheck);
+        y += S(26);
+
+        exitTransparentOnReopenCheck = new CheckBox();
+        exitTransparentOnReopenCheck.Text = Lang.T("再次点开程序时自动退出透明穿透（恢复可编辑态）", "Exit transparent mode when reopening app");
+        exitTransparentOnReopenCheck.Checked = !cur.keepTransparentOnReopen;
+        exitTransparentOnReopenCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        exitTransparentOnReopenCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(exitTransparentOnReopenCheck);
         y += S(30);
 
         int lblW = Lang.IsEnglish ? S(142) : S(130);
@@ -176,9 +203,9 @@ public class SettingsForm : Form
         Controls.Add(CreateDivider(pad, y, innerW));
         y += S(12);
 
-        // Section 2: Hotkey
+        // Section 2: Hotkeys
         Label secHotkey = new Label();
-        secHotkey.Text = Lang.T("全局透明穿透快捷键", "Global Transparent Hotkey");
+        secHotkey.Text = Lang.T("全局快捷键", "Global Hotkeys");
         secHotkey.Font = sectionFont;
         secHotkey.ForeColor = Color.FromArgb(44, 40, 36);
         secHotkey.Bounds = new Rectangle(pad, y, innerW, S(20));
@@ -186,18 +213,24 @@ public class SettingsForm : Form
         y += S(24);
 
         hotkeyEnabledCheck = new CheckBox();
-        hotkeyEnabledCheck.Text = Lang.T("启用全局快捷键（一键切换全部便签透明穿透/编辑）", "Enable global hotkey (toggle transparent mode on all notes)");
+        hotkeyEnabledCheck.Text = Lang.T("启用透明穿透快捷键（一键切换全部便签穿透/编辑）", "Enable transparent hotkey (toggle click-through on all notes)");
         hotkeyEnabledCheck.Checked = !cur.hotkeyDisabled;
         hotkeyEnabledCheck.ForeColor = Color.FromArgb(52, 48, 44);
         hotkeyEnabledCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
         Controls.Add(hotkeyEnabledCheck);
-        y += S(28);
+        y += S(26);
+
+        int hkLblW = Lang.IsEnglish ? S(96) : S(78);
+        int hkBoxX = pad + hkLblW + S(6);
+        int hkBoxW = Lang.IsEnglish ? S(140) : S(156);
+        int hkResetX = hkBoxX + hkBoxW + S(8);
+        int hkResetW = Lang.IsEnglish ? S(96) : S(78);
 
         Label hkPrompt = new Label();
-        hkPrompt.Text = Lang.T("按键组合", "Shortcut");
+        hkPrompt.Text = Lang.T("透明穿透", "Transparent");
         hkPrompt.ForeColor = Color.FromArgb(62, 58, 52);
         hkPrompt.TextAlign = ContentAlignment.MiddleLeft;
-        hkPrompt.Bounds = new Rectangle(pad + S(4), y, S(76), S(26));
+        hkPrompt.Bounds = new Rectangle(pad + S(4), y, hkLblW, S(26));
         Controls.Add(hkPrompt);
 
         hotkeyBox = new TextBox();
@@ -205,11 +238,14 @@ public class SettingsForm : Form
         hotkeyBox.BackColor = Color.White;
         hotkeyBox.TextAlign = HorizontalAlignment.Center;
         hotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey);
-        hotkeyBox.Bounds = new Rectangle(pad + S(84), y, S(156), S(26));
-        hotkeyBox.KeyDown += OnHotkeyBoxKeyDown;
+        hotkeyBox.Bounds = new Rectangle(hkBoxX, y, hkBoxW, S(26));
+        hotkeyBox.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            HandleHotkeyKeyDown(e, hotkeyBox, hotkeyStatusLabel, ref pendingModifiers, ref pendingKey);
+        };
         Controls.Add(hotkeyBox);
 
-        hotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), pad + S(248), y, Lang.IsEnglish ? S(96) : S(78), S(26));
+        hotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), hkResetX, y, hkResetW, S(26));
         hotkeyResetBtn.Click += delegate
         {
             pendingModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
@@ -225,8 +261,101 @@ public class SettingsForm : Form
         hotkeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
         hotkeyStatusLabel.Bounds = new Rectangle(hotkeyResetBtn.Right + S(8), y, width - pad - (hotkeyResetBtn.Right + S(8)), S(26));
         Controls.Add(hotkeyStatusLabel);
-
         hotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
+        y += S(32);
+
+        qcHotkeyEnabledCheck = new CheckBox();
+        qcHotkeyEnabledCheck.Text = Lang.T("启用极速速记快捷键（随时呼出单行速记条并自动设闹钟）", "Enable Quick Capture hotkey (pop spotlight bar anywhere)");
+        qcHotkeyEnabledCheck.Checked = !cur.quickCaptureDisabled;
+        qcHotkeyEnabledCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        qcHotkeyEnabledCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(qcHotkeyEnabledCheck);
+        y += S(26);
+
+        Label qcPrompt = new Label();
+        qcPrompt.Text = Lang.T("极速速记", "Quick Capture");
+        qcPrompt.ForeColor = Color.FromArgb(62, 58, 52);
+        qcPrompt.TextAlign = ContentAlignment.MiddleLeft;
+        qcPrompt.Bounds = new Rectangle(pad + S(4), y, hkLblW, S(26));
+        Controls.Add(qcPrompt);
+
+        qcHotkeyBox = new TextBox();
+        qcHotkeyBox.ReadOnly = true;
+        qcHotkeyBox.BackColor = Color.White;
+        qcHotkeyBox.TextAlign = HorizontalAlignment.Center;
+        qcHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingQcModifiers, pendingQcKey);
+        qcHotkeyBox.Bounds = new Rectangle(hkBoxX, y, hkBoxW, S(26));
+        qcHotkeyBox.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            HandleHotkeyKeyDown(e, qcHotkeyBox, qcHotkeyStatusLabel, ref pendingQcModifiers, ref pendingQcKey);
+        };
+        Controls.Add(qcHotkeyBox);
+
+        qcHotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), hkResetX, y, hkResetW, S(26));
+        qcHotkeyResetBtn.Click += delegate
+        {
+            pendingQcModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
+            pendingQcKey = Keys.N;
+            qcHotkeyEnabledCheck.Checked = true;
+            qcHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingQcModifiers, pendingQcKey);
+            RefreshHotkeyUiState();
+        };
+        Controls.Add(qcHotkeyResetBtn);
+
+        qcHotkeyStatusLabel = new Label();
+        qcHotkeyStatusLabel.Font = hintFont;
+        qcHotkeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        qcHotkeyStatusLabel.Bounds = new Rectangle(qcHotkeyResetBtn.Right + S(8), y, width - pad - (qcHotkeyResetBtn.Right + S(8)), S(26));
+        Controls.Add(qcHotkeyStatusLabel);
+        qcHotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
+        y += S(32);
+
+        pinHotkeyEnabledCheck = new CheckBox();
+        pinHotkeyEnabledCheck.UseMnemonic = false;
+        pinHotkeyEnabledCheck.Text = Lang.T("启用剪贴板贴图快捷键（将截图钉在桌面，支持穿透与滚轮缩放）", "Enable Pin Image hotkey (pin clipboard image with zoom & overlay)");
+        pinHotkeyEnabledCheck.Checked = !cur.pinImageDisabled;
+        pinHotkeyEnabledCheck.ForeColor = Color.FromArgb(52, 48, 44);
+        pinHotkeyEnabledCheck.Bounds = new Rectangle(pad + S(4), y, innerW - S(4), S(24));
+        Controls.Add(pinHotkeyEnabledCheck);
+        y += S(26);
+
+        Label pinPrompt = new Label();
+        pinPrompt.Text = Lang.T("剪贴板贴图", "Pin Image");
+        pinPrompt.ForeColor = Color.FromArgb(62, 58, 52);
+        pinPrompt.TextAlign = ContentAlignment.MiddleLeft;
+        pinPrompt.Bounds = new Rectangle(pad + S(4), y, hkLblW, S(26));
+        Controls.Add(pinPrompt);
+
+        pinHotkeyBox = new TextBox();
+        pinHotkeyBox.ReadOnly = true;
+        pinHotkeyBox.BackColor = Color.White;
+        pinHotkeyBox.TextAlign = HorizontalAlignment.Center;
+        pinHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey);
+        pinHotkeyBox.Bounds = new Rectangle(hkBoxX, y, hkBoxW, S(26));
+        pinHotkeyBox.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            HandleHotkeyKeyDown(e, pinHotkeyBox, pinHotkeyStatusLabel, ref pendingPinModifiers, ref pendingPinKey);
+        };
+        Controls.Add(pinHotkeyBox);
+
+        pinHotkeyResetBtn = CreateFlatButton(Lang.T("恢复默认", "Reset Default"), hkResetX, y, hkResetW, S(26));
+        pinHotkeyResetBtn.Click += delegate
+        {
+            pendingPinModifiers = GlobalHotkeyWindow.MOD_CONTROL | GlobalHotkeyWindow.MOD_ALT;
+            pendingPinKey = Keys.V;
+            pinHotkeyEnabledCheck.Checked = true;
+            pinHotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey);
+            RefreshHotkeyUiState();
+        };
+        Controls.Add(pinHotkeyResetBtn);
+
+        pinHotkeyStatusLabel = new Label();
+        pinHotkeyStatusLabel.Font = hintFont;
+        pinHotkeyStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        pinHotkeyStatusLabel.Bounds = new Rectangle(pinHotkeyResetBtn.Right + S(8), y, width - pad - (pinHotkeyResetBtn.Right + S(8)), S(26));
+        Controls.Add(pinHotkeyStatusLabel);
+        pinHotkeyEnabledCheck.CheckedChanged += delegate { RefreshHotkeyUiState(); };
+
         RefreshHotkeyUiState();
         y += S(30);
 
@@ -306,7 +435,7 @@ public class SettingsForm : Form
         y += S(12);
 
         Label versionLbl = new Label();
-        versionLbl.Text = Lang.T("桌面便签 v2.11b", "Desktop Sticky Notes v2.11b");
+        versionLbl.Text = Lang.T("浮笺 · AirSlip v3.0", "AirSlip v3.0");
         versionLbl.Font = hintFont;
         versionLbl.ForeColor = Color.FromArgb(124, 118, 110);
         versionLbl.TextAlign = ContentAlignment.MiddleLeft;
@@ -422,7 +551,12 @@ public class SettingsForm : Form
         }
     }
 
-    private void OnHotkeyBoxKeyDown(object sender, KeyEventArgs e)
+    private void HandleHotkeyKeyDown(
+        KeyEventArgs e,
+        TextBox targetBox,
+        Label statusLbl,
+        ref uint targetMods,
+        ref Keys targetKey)
     {
         e.SuppressKeyPress = true;
         e.Handled = true;
@@ -439,56 +573,69 @@ public class SettingsForm : Form
         if (e.Shift) mods |= GlobalHotkeyWindow.MOD_SHIFT;
         if (mods == 0)
         {
-            hotkeyStatusLabel.ForeColor = Color.FromArgb(182, 46, 42);
-            hotkeyStatusLabel.Text = Lang.T("需包含修饰键", "Need Ctrl/Alt/Shift");
+            statusLbl.ForeColor = Color.FromArgb(182, 46, 42);
+            statusLbl.Text = Lang.T("需包含修饰键", "Need Ctrl/Alt/Shift");
             return;
         }
 
-        pendingModifiers = mods;
-        pendingKey = key;
-        hotkeyBox.Text = GlobalHotkeyWindow.FormatHotkey(mods, key);
+        targetMods = mods;
+        targetKey = key;
+        targetBox.Text = GlobalHotkeyWindow.FormatHotkey(mods, key);
         RefreshHotkeyUiState();
     }
 
     private void RefreshHotkeyUiState()
     {
-        bool enabled = hotkeyEnabledCheck.Checked;
-        hotkeyBox.Enabled = enabled;
+        UpdateSingleHotkeyStatus(hotkeyEnabledCheck, hotkeyBox, hotkeyStatusLabel, app.HotkeyWindow, pendingModifiers, pendingKey);
+        UpdateSingleHotkeyStatus(qcHotkeyEnabledCheck, qcHotkeyBox, qcHotkeyStatusLabel, app.QuickCaptureHotkeyWindow, pendingQcModifiers, pendingQcKey);
+        UpdateSingleHotkeyStatus(pinHotkeyEnabledCheck, pinHotkeyBox, pinHotkeyStatusLabel, app.PinImageHotkeyWindow, pendingPinModifiers, pendingPinKey);
+    }
+
+    private static void UpdateSingleHotkeyStatus(
+        CheckBox enabledCheck,
+        TextBox box,
+        Label statusLbl,
+        GlobalHotkeyWindow liveWindow,
+        uint mods,
+        Keys key)
+    {
+        bool enabled = enabledCheck.Checked;
+        box.Enabled = enabled;
         if (!enabled)
         {
-            hotkeyStatusLabel.ForeColor = Color.FromArgb(124, 118, 110);
-            hotkeyStatusLabel.Text = Lang.T("已关闭", "Disabled");
+            statusLbl.ForeColor = Color.FromArgb(124, 118, 110);
+            statusLbl.Text = Lang.T("已关闭", "Disabled");
             return;
         }
 
-        if (app.HotkeyWindow == null)
+        if (liveWindow == null)
         {
-            hotkeyStatusLabel.ForeColor = Color.FromArgb(90, 86, 80);
-            hotkeyStatusLabel.Text = Lang.T("待生效", "Pending");
+            statusLbl.ForeColor = Color.FromArgb(90, 86, 80);
+            statusLbl.Text = Lang.T("待生效", "Pending");
             return;
         }
 
-        bool sameAsLive = app.HotkeyWindow.IsEnabled &&
-            app.HotkeyWindow.CurrentModifiers == pendingModifiers &&
-            app.HotkeyWindow.CurrentKey == pendingKey;
+        bool sameAsLive = liveWindow.IsEnabled &&
+            liveWindow.CurrentModifiers == mods &&
+            liveWindow.CurrentKey == key;
 
         if (sameAsLive)
         {
-            if (app.HotkeyWindow.IsRegistered)
+            if (liveWindow.IsRegistered)
             {
-                hotkeyStatusLabel.ForeColor = Color.FromArgb(46, 125, 79);
-                hotkeyStatusLabel.Text = Lang.T("已注册", "Active");
+                statusLbl.ForeColor = Color.FromArgb(46, 125, 79);
+                statusLbl.Text = Lang.T("已注册", "Active");
             }
             else
             {
-                hotkeyStatusLabel.ForeColor = Color.FromArgb(182, 46, 42);
-                hotkeyStatusLabel.Text = Lang.T("已被占用", "In Use");
+                statusLbl.ForeColor = Color.FromArgb(182, 46, 42);
+                statusLbl.Text = Lang.T("已被占用", "In Use");
             }
         }
         else
         {
-            hotkeyStatusLabel.ForeColor = Color.FromArgb(62, 108, 176);
-            hotkeyStatusLabel.Text = Lang.T("保存后生效", "Save to Apply");
+            statusLbl.ForeColor = Color.FromArgb(62, 108, 176);
+            statusLbl.Text = Lang.T("保存后生效", "Save to Apply");
         }
     }
 
@@ -508,8 +655,8 @@ public class SettingsForm : Form
         using (FolderBrowserDialog dlg = new FolderBrowserDialog())
         {
             dlg.Description = Lang.T(
-                "选择桌面便签数据保存目录（可指向 OneDrive / 坚果云等同步目录）",
-                "Choose data folder for Desktop Sticky Notes (e.g., OneDrive or Dropbox folder)");
+                "选择浮笺（AirSlip）数据保存目录（可指向 OneDrive / 坚果云等同步目录）",
+                "Choose data folder for AirSlip (e.g., OneDrive or Dropbox folder)");
             dlg.SelectedPath = GetEffectiveDirPreview();
             if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
             {
@@ -582,6 +729,23 @@ public class SettingsForm : Form
             }
         }
 
+        bool sameOverlayQc = hotkeyEnabledCheck.Checked && qcHotkeyEnabledCheck.Checked &&
+            pendingModifiers == pendingQcModifiers && pendingKey == pendingQcKey;
+        bool sameOverlayPin = hotkeyEnabledCheck.Checked && pinHotkeyEnabledCheck.Checked &&
+            pendingModifiers == pendingPinModifiers && pendingKey == pendingPinKey;
+        bool sameQcPin = qcHotkeyEnabledCheck.Checked && pinHotkeyEnabledCheck.Checked &&
+            pendingQcModifiers == pendingPinModifiers && pendingQcKey == pendingPinKey;
+        if (sameOverlayQc || sameOverlayPin || sameQcPin)
+        {
+            MessageBox.Show(
+                this,
+                Lang.T("启用的全局快捷键之间不能重复，请修改其中一组。", "Enabled global hotkeys cannot share the same shortcut."),
+                Lang.T("快捷键冲突", "Hotkey Conflict"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
         string chosenColor = DesktopNotes.Colors[Math.Max(0, Math.Min(DesktopNotes.Colors.Length - 1, defaultColorBox.SelectedIndex))];
         string chosenFont = fontFamilies.Count > 0 && defaultFontBox.SelectedIndex >= 0
             ? fontFamilies[defaultFontBox.SelectedIndex]
@@ -591,27 +755,46 @@ public class SettingsForm : Form
             : (languageBox.SelectedIndex == 2 ? Lang.ModeEn : Lang.ModeAuto);
 
         bool hotkeyRegistered;
+        bool qcHotkeyRegistered;
+        bool pinHotkeyRegistered;
         app.ApplySettings(
             muteCheck.Checked,
             hoverFadeCheck.Checked,
+            exitTransparentOnReopenCheck.Checked,
             chosenLang,
             chosenColor,
             chosenFont,
             hotkeyEnabledCheck.Checked,
             (int)pendingModifiers,
             (int)pendingKey,
+            qcHotkeyEnabledCheck.Checked,
+            (int)pendingQcModifiers,
+            (int)pendingQcKey,
+            pinHotkeyEnabledCheck.Checked,
+            (int)pendingPinModifiers,
+            (int)pendingPinKey,
             string.IsNullOrWhiteSpace(newDir) ? null : newDir,
-            out hotkeyRegistered);
+            out hotkeyRegistered,
+            out qcHotkeyRegistered,
+            out pinHotkeyRegistered);
 
-        if (!testingMode && hotkeyEnabledCheck.Checked && !hotkeyRegistered && app.HotkeyWindow != null)
+        bool overlayConflict = !testingMode && hotkeyEnabledCheck.Checked && !hotkeyRegistered && app.HotkeyWindow != null;
+        bool qcConflict = !testingMode && qcHotkeyEnabledCheck.Checked && !qcHotkeyRegistered && app.QuickCaptureHotkeyWindow != null;
+        bool pinConflict = !testingMode && pinHotkeyEnabledCheck.Checked && !pinHotkeyRegistered && app.PinImageHotkeyWindow != null;
+        if (overlayConflict || qcConflict || pinConflict)
         {
+            string badCombo = overlayConflict
+                ? GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey)
+                : (qcConflict
+                    ? GlobalHotkeyWindow.FormatHotkey(pendingQcModifiers, pendingQcKey)
+                    : GlobalHotkeyWindow.FormatHotkey(pendingPinModifiers, pendingPinKey));
             MessageBox.Show(
                 this,
                 string.Format(
                     Lang.T(
                         "快捷键 {0} 已被其他软件占用，其他设置已保存，你可以稍后换一组按键。",
                         "Hotkey {0} is already used by another app. Other settings were saved."),
-                    GlobalHotkeyWindow.FormatHotkey(pendingModifiers, pendingKey)),
+                    badCombo),
                 Lang.T("快捷键冲突", "Hotkey Conflict"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
@@ -620,7 +803,7 @@ public class SettingsForm : Form
         {
             MessageBox.Show(
                 this,
-                Lang.T("数据目录已保存，将在下次重启桌面便签后生效。", "Data folder saved. Restart Desktop Sticky Notes to apply."),
+                Lang.T("数据目录已保存，将在下次重启浮笺后生效。", "Data folder saved. Restart AirSlip to apply."),
                 Lang.T("数据目录已更新", "Data Folder Updated"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

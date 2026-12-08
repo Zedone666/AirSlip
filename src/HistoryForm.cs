@@ -490,6 +490,15 @@ public class HistoryForm : Form
         {
             return true;
         }
+        if (note.IsImageNote())
+        {
+            if ("贴图图片imagepin".IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                "贴图便签".IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                "pinned image".IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+        }
         if (note.tasks != null)
         {
             for (int i = 0; i < note.tasks.Count; i++)
@@ -800,6 +809,12 @@ public class HistoryForm : Form
                 child.Bounds = new Rectangle(pad, y, innerWidth, h);
                 y = child.Bottom + S(3);
             }
+            else if (tag == "thumb")
+            {
+                int thumbH = S(104);
+                child.Bounds = new Rectangle(pad, y, innerWidth, thumbH);
+                y = child.Bottom + S(6);
+            }
             else if (tag == "footer")
             {
                 y += S(6);
@@ -898,17 +913,58 @@ public class HistoryForm : Form
         header.Tag = "header";
         header.Font = boldFont;
         header.ForeColor = Color.FromArgb(62, 56, 49);
-        header.Text = string.Format(
-            Lang.T("{0}{1} · {2} 项待办（已完成 {3}）{4}", "{0}{1} · {2} tasks ({3} done){4}"),
-            titlePrefix,
-            DesktopNotes.GetColorDisplayName(note.color),
-            total,
-            done,
-            badge);
+        if (note.IsImageNote())
+        {
+            header.Text = string.Format(
+                Lang.T("贴图便签 · {0}×{1}{2}", "Pinned Image · {0}×{1}{2}"),
+                note.imageWidth,
+                note.imageHeight,
+                badge);
+        }
+        else
+        {
+            header.Text = string.Format(
+                Lang.T("{0}{1} · {2} 项待办（已完成 {3}）{4}", "{0}{1} · {2} tasks ({3} done){4}"),
+                titlePrefix,
+                DesktopNotes.GetColorDisplayName(note.color),
+                total,
+                done,
+                badge);
+        }
         header.TextAlign = ContentAlignment.MiddleLeft;
         card.Controls.Add(header);
 
-        if (total == 0)
+        if (note.IsImageNote())
+        {
+            Bitmap thumb = app.Store.LoadPinImage(note.imagePath);
+            if (thumb != null)
+            {
+                PictureBox pic = new PictureBox();
+                pic.Tag = "thumb";
+                pic.SizeMode = PictureBoxSizeMode.Zoom;
+                pic.BackColor = Color.Transparent;
+                pic.Image = thumb;
+                pic.Disposed += delegate
+                {
+                    if (pic.Image != null)
+                    {
+                        pic.Image.Dispose();
+                        pic.Image = null;
+                    }
+                };
+                card.Controls.Add(pic);
+            }
+            else
+            {
+                Label missingLbl = new Label();
+                missingLbl.Tag = "task";
+                missingLbl.Font = uiFont;
+                missingLbl.ForeColor = Color.FromArgb(140, 120, 110);
+                missingLbl.Text = Lang.T("(贴图文件未找到)", "(Pinned image file missing)");
+                card.Controls.Add(missingLbl);
+            }
+        }
+        else if (total == 0)
         {
             Label emptyTask = new Label();
             emptyTask.Tag = "task";
@@ -960,7 +1016,7 @@ public class HistoryForm : Form
             reopenBtn.Bounds = new Rectangle(x, S(2), btnW, btnH);
             reopenBtn.Click += delegate
             {
-                app.ReopenSingleNote(note);
+                app.ReopenAnyNote(note);
                 RefreshData();
             };
             footer.Controls.Add(reopenBtn);
@@ -1057,7 +1113,7 @@ public class HistoryForm : Form
         bool conflict = app.HasNoteWithId(snapshotNote.id);
         if (!conflict)
         {
-            app.RestoreNoteFromSnapshot(snapshotNote, false);
+            app.RestoreAnyNoteFromSnapshot(snapshotNote, false);
             RefreshData();
             return;
         }
@@ -1065,12 +1121,12 @@ public class HistoryForm : Form
         RestoreConflictAction choice = PromptOverwriteChoice(this);
         if (choice == RestoreConflictAction.RestoreAsNew)
         {
-            app.RestoreNoteFromSnapshot(snapshotNote, false);
+            app.RestoreAnyNoteFromSnapshot(snapshotNote, false);
             RefreshData();
         }
         else if (choice == RestoreConflictAction.OverwriteExisting)
         {
-            app.RestoreNoteFromSnapshot(snapshotNote, true);
+            app.RestoreAnyNoteFromSnapshot(snapshotNote, true);
             RefreshData();
         }
     }

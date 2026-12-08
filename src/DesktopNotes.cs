@@ -58,6 +58,7 @@ public class DesktopNotes : ApplicationContext
     private readonly NotesStore store;
     private readonly List<Note> notes;
     private readonly List<Paper> papers;
+    private readonly List<PinImageForm> pinImages;
     private readonly ContextMenuStrip trayMenu;
     private readonly Icon icon;
     private readonly NotifyIcon tray;
@@ -74,11 +75,15 @@ public class DesktopNotes : ApplicationContext
     private readonly Control uiInvoker;
     private readonly RegisteredWaitHandle reopenRegistration;
     private readonly GlobalHotkeyWindow hotkeyWindow;
+    private readonly GlobalHotkeyWindow quickCaptureHotkeyWindow;
+    private readonly GlobalHotkeyWindow pinImageHotkeyWindow;
     private readonly EventHandler displaySettingsHandler;
 
     private AppSettings settings;
     private HistoryForm historyForm;
     private SettingsForm settingsForm;
+    private QuickCaptureForm quickCaptureForm;
+    private IntPtr quickCaptureReturnWindow;
     private bool overlayMode;
     private bool savePending;
     private int lastBadgeRefreshMinute = -1;
@@ -91,6 +96,7 @@ public class DesktopNotes : ApplicationContext
         this.store = store;
         this.testingMode = testing;
         this.papers = new List<Paper>();
+        this.pinImages = new List<PinImageForm>();
         this.trayMenu = new ContextMenuStrip();
         this.activeToasts = new List<ReminderToastForm>();
         this.snoozedReminders = new List<SnoozedReminder>();
@@ -138,11 +144,17 @@ public class DesktopNotes : ApplicationContext
         BuildTrayMenu();
 
         tray = new NotifyIcon();
-        tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+        tray.Text = Lang.T("浮笺 · AirSlip（左键历史 / 右键菜单）", "AirSlip (Left: History / Right: Menu)");
         tray.Icon = icon;
         tray.ContextMenuStrip = trayMenu;
         tray.Visible = !testing;
-        tray.DoubleClick += delegate { ShowAll(); };
+        tray.MouseClick += delegate(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ShowHistoryWindow();
+            }
+        };
 
         ArchiveNow();
 
@@ -150,12 +162,13 @@ public class DesktopNotes : ApplicationContext
         {
             if (!note.closed)
             {
-                Open(note);
+                OpenAny(note);
             }
         }
-        if (notes.Count == 0)
+        EnsureAtLeastOneActiveNote();
+        if (!testing)
         {
-            Add(settings.defaultColor);
+            SurfaceActiveWindows();
         }
 
         if (!testing)
@@ -164,7 +177,20 @@ public class DesktopNotes : ApplicationContext
                 delegate { ToggleOverlayMode(); },
                 !settings.hotkeyDisabled,
                 (uint)settings.hotkeyModifiers,
-                (Keys)settings.hotkeyKey);
+                (Keys)settings.hotkeyKey,
+                GlobalHotkeyWindow.DefaultOverlayHotkeyId);
+            quickCaptureHotkeyWindow = new GlobalHotkeyWindow(
+                delegate { ShowQuickCapture(); },
+                !settings.quickCaptureDisabled,
+                (uint)settings.quickCaptureModifiers,
+                (Keys)settings.quickCaptureKey,
+                GlobalHotkeyWindow.QuickCaptureHotkeyId);
+            pinImageHotkeyWindow = new GlobalHotkeyWindow(
+                delegate { PinClipboardImage(); },
+                !settings.pinImageDisabled,
+                (uint)settings.pinImageModifiers,
+                (Keys)settings.pinImageKey,
+                GlobalHotkeyWindow.PinImageHotkeyId);
             reminderTimer.Start();
             startupCatchupTimer.Start();
         }
@@ -204,7 +230,7 @@ public class DesktopNotes : ApplicationContext
                     {
                         if (uiInvoker != null && !uiInvoker.IsDisposed && uiInvoker.IsHandleCreated)
                         {
-                            uiInvoker.BeginInvoke((Action)delegate { ShowAll(); });
+                            uiInvoker.BeginInvoke((Action)delegate { ReopenFromLaunch(); });
                         }
                     }
                     catch
@@ -225,13 +251,22 @@ public class DesktopNotes : ApplicationContext
             {
                 return true;
             }
-            return papers.Exists(delegate(Paper p) { return p.ClickThrough; });
+            if (papers.Exists(delegate(Paper p) { return p.ClickThrough; }))
+            {
+                return true;
+            }
+            return pinImages.Exists(delegate(PinImageForm pin) { return pin.ClickThrough; });
         }
     }
 
     public IList<Paper> Papers
     {
         get { return papers.AsReadOnly(); }
+    }
+
+    public IList<PinImageForm> PinImages
+    {
+        get { return pinImages.AsReadOnly(); }
     }
 
     public NotesStore Store
@@ -252,6 +287,279 @@ public class DesktopNotes : ApplicationContext
     public GlobalHotkeyWindow HotkeyWindow
     {
         get { return hotkeyWindow; }
+    }
+
+    public GlobalHotkeyWindow QuickCaptureHotkeyWindow
+    {
+        get { return quickCaptureHotkeyWindow; }
+    }
+
+    public GlobalHotkeyWindow PinImageHotkeyWindow
+    {
+        get { return pinImageHotkeyWindow; }
+    }
+
+    public void MarkLastActiveNote(string noteId)
+    {
+        if (string.IsNullOrWhiteSpace(noteId) || string.Equals(settings.lastQuickCaptureNoteId, noteId, StringComparison.Ordinal))
+        {
+            return;
+        }
+        settings.lastQuickCaptureNoteId = noteId;
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch
+        {
+        }
+    }
+
+    public List<QuickCaptureTargetItem> BuildQuickCaptureTargets()
+    {
+        List<QuickCaptureTargetItem> list = new List<QuickCaptureTargetItem>();
+        for (int i = 0; i < papers.Count; i++)
+        {
+            Note n = papers[i].Data;
+            if (n == null || n.closed || n.IsImageNote())
+            {
+                continue;
+            }
+            string name = n.title != null ? n.title.Trim() : string.Empty;
+            if (string.IsNullOrEmpty(name) && n.tasks != null)
+            {
+                for (int t = 0; t < n.tasks.Count; t++)
+                {
+                    if (!string.IsNullOrWhiteSpace(n.tasks[t].text))
+                    {
+                        string raw = n.tasks[t].text.Trim().Replace("\r\n", " ").Replace("\n", " ");
+                        name = raw.Length > 14 ? raw.Substring(0, 14) + "…" : raw;
+                        break;
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(name))
+            {
+                name = GetColorDisplayName(n.color) + Lang.T("便签", " Note");
+            }
+            QuickCaptureTargetItem item = new QuickCaptureTargetItem();
+            item.NoteId = n.id;
+            item.DisplayName = name;
+            list.Add(item);
+        }
+        return list;
+    }
+
+    public void ShowQuickCapture()
+    {
+        IntPtr prevFg = NoteOverlay.GetForegroundWindow();
+        if (prevFg != IntPtr.Zero && !IsAppManagedWindow(prevFg))
+        {
+            quickCaptureReturnWindow = prevFg;
+        }
+        else if (quickCaptureForm == null || quickCaptureForm.IsDisposed)
+        {
+            quickCaptureReturnWindow = IntPtr.Zero;
+        }
+
+        if (quickCaptureForm != null && !quickCaptureForm.IsDisposed)
+        {
+            quickCaptureForm.FocusInputFromHotkey();
+            return;
+        }
+
+        quickCaptureForm = new QuickCaptureForm(
+            BuildQuickCaptureTargets(),
+            settings.lastQuickCaptureNoteId,
+            delegate(string targetId, string text, bool hasReminder, DateTime remindAt, string repeat)
+            {
+                CaptureQuickTask(targetId, text, hasReminder, remindAt, repeat);
+                RestoreQuickCaptureFocus();
+            },
+            delegate
+            {
+                quickCaptureForm = null;
+                RestoreQuickCaptureFocus();
+            },
+            testingMode);
+        quickCaptureForm.Show();
+        quickCaptureForm.Activate();
+    }
+
+    private bool IsAppManagedWindow(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return false;
+        if (quickCaptureForm != null && !quickCaptureForm.IsDisposed && quickCaptureForm.Handle == handle) return true;
+        for (int i = 0; i < papers.Count; i++)
+        {
+            if (papers[i].Handle == handle || papers[i].Overlay.IsOverlayWindow(handle))
+            {
+                return true;
+            }
+        }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            if (pinImages[i].Handle == handle || pinImages[i].Overlay.IsOverlayWindow(handle))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public PinImageForm PinClipboardImage()
+    {
+        Image clipImg = null;
+        try
+        {
+            if (Clipboard.ContainsImage())
+            {
+                clipImg = Clipboard.GetImage();
+            }
+            else if (Clipboard.ContainsFileDropList())
+            {
+                System.Collections.Specialized.StringCollection files = Clipboard.GetFileDropList();
+                if (files != null && files.Count == 1)
+                {
+                    string file = files[0];
+                    string ext = Path.GetExtension(file);
+                    if (ext != null && (ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                        ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                        ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                        ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        byte[] bytes = File.ReadAllBytes(file);
+                        using (MemoryStream ms = new MemoryStream(bytes))
+                        using (Image loaded = Image.FromStream(ms))
+                        {
+                            clipImg = new Bitmap(loaded);
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            clipImg = null;
+        }
+
+        if (clipImg == null)
+        {
+            if (!testingMode)
+            {
+                tray.ShowBalloonTip(
+                    2500,
+                    Lang.T("未检测到剪贴板图片", "No Clipboard Image"),
+                    Lang.T("请先截图或复制一张图片后再按快捷键贴图。", "Copy a screenshot or image first, then press the pin hotkey."),
+                    ToolTipIcon.Info);
+            }
+            return null;
+        }
+
+        using (clipImg)
+        {
+            return PinImageFromBitmap(clipImg);
+        }
+    }
+
+    public PinImageForm PinImageFromBitmap(Image source)
+    {
+        if (source == null)
+        {
+            return null;
+        }
+        Note note = new Note();
+        note.color = settings.defaultColor;
+        note.fontFamily = settings.defaultFontFamily;
+        note.pinned = true;
+        note.overlayOpacity = NoteTint.DefaultIdleOpacity;
+        note.tasks = new List<TaskItem>();
+        NotesStore.EnsureMetadata(note);
+
+        int natW, natH;
+        string relPath = store.SavePinImage(note.id, source, out natW, out natH);
+        note.imagePath = relPath;
+        note.imageWidth = natW;
+        note.imageHeight = natH;
+
+        Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
+        double fitScale = 1.0;
+        if (natW > work.Width * 0.72 || natH > work.Height * 0.72)
+        {
+            fitScale = Math.Max(0.25, Math.Min((work.Width * 0.72) / natW, (work.Height * 0.72) / natH));
+        }
+        note.imageScale = fitScale;
+
+        int estW = Math.Max(64, (int)Math.Round(natW * fitScale));
+        int estH = Math.Max(64, (int)Math.Round(natH * fitScale));
+        Point cursor = Cursor.Position;
+        if (work.Contains(cursor))
+        {
+            note.x = Math.Max(work.Left, Math.Min(work.Right - estW, cursor.X - estW / 2));
+            note.y = Math.Max(work.Top, Math.Min(work.Bottom - estH, cursor.Y - estH / 2));
+        }
+        else
+        {
+            note.x = work.Left + (work.Width - estW) / 2;
+            note.y = work.Top + (work.Height - estH) / 2;
+        }
+
+        notes.Add(note);
+        PinImageForm pin = OpenPinImage(note);
+        Save();
+        return pin;
+    }
+
+    private void RestoreQuickCaptureFocus()
+    {
+        IntPtr target = quickCaptureReturnWindow;
+        quickCaptureReturnWindow = IntPtr.Zero;
+        if (!testingMode && target != IntPtr.Zero && !IsAppManagedWindow(target))
+        {
+            NoteOverlay.SetForegroundWindow(target);
+        }
+    }
+
+    public TaskItem CaptureQuickTask(
+        string targetNoteId,
+        string text,
+        bool hasReminder,
+        DateTime remindAt,
+        string repeat)
+    {
+        Paper targetPaper = null;
+        if (!string.IsNullOrEmpty(targetNoteId))
+        {
+            for (int i = 0; i < papers.Count; i++)
+            {
+                if (!papers[i].Data.closed && string.Equals(papers[i].Data.id, targetNoteId, StringComparison.Ordinal))
+                {
+                    targetPaper = papers[i];
+                    break;
+                }
+            }
+        }
+
+        if (targetPaper == null)
+        {
+            targetPaper = Add(settings.defaultColor);
+        }
+
+        if (targetPaper == null)
+        {
+            return null;
+        }
+
+        settings.lastQuickCaptureNoteId = targetPaper.Data.id;
+        try
+        {
+            store.SaveSettings(settings);
+        }
+        catch
+        {
+        }
+
+        return targetPaper.AppendTaskDirect(text, hasReminder ? (DateTime?)remindAt : null, repeat);
     }
 
     private static Icon LoadApplicationIcon()
@@ -314,6 +622,8 @@ public class DesktopNotes : ApplicationContext
     private void BuildTrayMenu()
     {
         trayMenu.Items.Clear();
+        trayMenu.Items.Add(Lang.T("极速速记...", "Quick Capture..."), null, delegate { ShowQuickCapture(); });
+        trayMenu.Items.Add(Lang.T("剪贴板贴图", "Pin Clipboard Image"), null, delegate { PinClipboardImage(); });
         trayMenu.Items.Add(Lang.T("立即归档", "Archive Now"), null, delegate { ArchiveNow(); });
         trayMenu.Items.Add(Lang.T("历史便签...", "History && Snapshots..."), null, delegate { ShowHistoryWindow(); });
         trayMenu.Items.Add(ColorChoices(Lang.T("新建便签", "New Note"), delegate(string color) { Add(color); }));
@@ -323,6 +633,10 @@ public class DesktopNotes : ApplicationContext
             foreach (Paper p in papers)
             {
                 p.HideNote();
+            }
+            foreach (PinImageForm pin in pinImages)
+            {
+                pin.HideNote();
             }
         });
         overlayToggle = (ToolStripMenuItem)trayMenu.Items.Add(
@@ -394,12 +708,16 @@ public class DesktopNotes : ApplicationContext
     {
         if (tray != null)
         {
-            tray.Text = Lang.T("桌面便签", "Desktop Sticky Notes");
+            tray.Text = Lang.T("浮笺 · AirSlip（左键历史 / 右键菜单）", "AirSlip (Left: History / Right: Menu)");
         }
         BuildTrayMenu();
         for (int i = 0; i < papers.Count; i++)
         {
             papers[i].RefreshLanguageUi();
+        }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            pinImages[i].RefreshLanguageUi();
         }
         if (historyForm != null && !historyForm.IsDisposed)
         {
@@ -426,7 +744,7 @@ public class DesktopNotes : ApplicationContext
         {
             MessageBox.Show(
                 Lang.T("无法修改开机自启设置：", "Could not update startup setting: ") + err,
-                Lang.T("桌面便签", "Desktop Sticky Notes"),
+                Lang.T("浮笺 · AirSlip", "AirSlip"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -451,23 +769,35 @@ public class DesktopNotes : ApplicationContext
         string hotkeyText = (!settings.hotkeyDisabled)
             ? GlobalHotkeyWindow.FormatHotkey((uint)settings.hotkeyModifiers, (Keys)settings.hotkeyKey)
             : Lang.T("已禁用", "Disabled");
+        string qcHotkeyText = (!settings.quickCaptureDisabled)
+            ? GlobalHotkeyWindow.FormatHotkey((uint)settings.quickCaptureModifiers, (Keys)settings.quickCaptureKey)
+            : Lang.T("已禁用", "Disabled");
+        string pinHotkeyText = (!settings.pinImageDisabled)
+            ? GlobalHotkeyWindow.FormatHotkey((uint)settings.pinImageModifiers, (Keys)settings.pinImageKey)
+            : Lang.T("已禁用", "Disabled");
         string info = string.Format(
             Lang.T(
-                "桌面便签 v2.11b\r\n\r\n"
+                "浮笺 · AirSlip v3.0.0-beta.1\r\n\r\n"
                 + "当前数据目录：\r\n{0}\r\n\r\n"
                 + "全局透明穿透快捷键：{1}\r\n"
+                + "全局极速速记快捷键：{2}\r\n"
+                + "全局剪贴板贴图快捷键：{3}\r\n"
                 + "行内排序快捷键：Alt + ↑ / ↓\r\n"
                 + "误删待办撤销：Ctrl + Z\r\n\r\n"
                 + "数据默认保存在本机。选择网盘目录后，便签和归档由网盘客户端同步。",
-                "Desktop Sticky Notes v2.11b\r\n\r\n"
+                "AirSlip v3.0.0-beta.1\r\n\r\n"
                 + "Data Folder:\r\n{0}\r\n\r\n"
                 + "Global Transparent Hotkey: {1}\r\n"
+                + "Quick Capture Hotkey: {2}\r\n"
+                + "Pin Clipboard Image Hotkey: {3}\r\n"
                 + "Reorder Task: Alt + Up / Down\r\n"
                 + "Undo Task Delete: Ctrl + Z\r\n\r\n"
                 + "Data is stored locally by default. If you choose a cloud-sync folder, notes and archives are synced by your cloud client."),
             Path.GetDirectoryName(store.FilePath),
-            hotkeyText);
-        MessageBox.Show(info, Lang.T("关于桌面便签", "About Desktop Sticky Notes"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            hotkeyText,
+            qcHotkeyText,
+            pinHotkeyText);
+        MessageBox.Show(info, Lang.T("关于 浮笺 · AirSlip", "About AirSlip"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     public void ApplySettings(
@@ -529,17 +859,143 @@ public class DesktopNotes : ApplicationContext
         string customDataDir,
         out bool hotkeyRegistered)
     {
+        bool unusedQcReg;
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            languagePref,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            !settings.quickCaptureDisabled,
+            settings.quickCaptureModifiers,
+            settings.quickCaptureKey,
+            customDataDir,
+            out hotkeyRegistered,
+            out unusedQcReg);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        bool quickCaptureEnabled,
+        int quickCaptureMods,
+        int quickCaptureKeyVal,
+        string customDataDir,
+        out bool hotkeyRegistered,
+        out bool quickCaptureRegistered)
+    {
+        bool unusedPinReg;
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            languagePref,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            quickCaptureEnabled,
+            quickCaptureMods,
+            quickCaptureKeyVal,
+            !settings.pinImageDisabled,
+            settings.pinImageModifiers,
+            settings.pinImageKey,
+            customDataDir,
+            out hotkeyRegistered,
+            out quickCaptureRegistered,
+            out unusedPinReg);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        bool quickCaptureEnabled,
+        int quickCaptureMods,
+        int quickCaptureKeyVal,
+        bool pinImageEnabled,
+        int pinImageMods,
+        int pinImageKeyVal,
+        string customDataDir,
+        out bool hotkeyRegistered,
+        out bool quickCaptureRegistered,
+        out bool pinImageRegistered)
+    {
+        ApplySettings(
+            mute,
+            hoverFadeEnabled,
+            !settings.keepTransparentOnReopen,
+            languagePref,
+            defaultColor,
+            defaultFont,
+            hotkeyEnabled,
+            hotkeyMods,
+            hotkeyKey,
+            quickCaptureEnabled,
+            quickCaptureMods,
+            quickCaptureKeyVal,
+            pinImageEnabled,
+            pinImageMods,
+            pinImageKeyVal,
+            customDataDir,
+            out hotkeyRegistered,
+            out quickCaptureRegistered,
+            out pinImageRegistered);
+    }
+
+    public void ApplySettings(
+        bool mute,
+        bool hoverFadeEnabled,
+        bool exitTransparentOnReopen,
+        string languagePref,
+        string defaultColor,
+        string defaultFont,
+        bool hotkeyEnabled,
+        int hotkeyMods,
+        int hotkeyKey,
+        bool quickCaptureEnabled,
+        int quickCaptureMods,
+        int quickCaptureKeyVal,
+        bool pinImageEnabled,
+        int pinImageMods,
+        int pinImageKeyVal,
+        string customDataDir,
+        out bool hotkeyRegistered,
+        out bool quickCaptureRegistered,
+        out bool pinImageRegistered)
+    {
         bool prevEnglish = Lang.IsEnglish;
         string prevPref = Lang.CurrentPreference;
 
         settings.muteReminders = mute;
         settings.hoverFadeDisabled = !hoverFadeEnabled;
+        settings.keepTransparentOnReopen = !exitTransparentOnReopen;
         settings.language = Lang.NormalizePreference(languagePref);
         settings.defaultColor = defaultColor;
         settings.defaultFontFamily = defaultFont;
         settings.hotkeyDisabled = !hotkeyEnabled;
         settings.hotkeyModifiers = hotkeyMods;
         settings.hotkeyKey = hotkeyKey;
+        settings.quickCaptureDisabled = !quickCaptureEnabled;
+        settings.quickCaptureModifiers = quickCaptureMods;
+        settings.quickCaptureKey = quickCaptureKeyVal;
+        settings.pinImageDisabled = !pinImageEnabled;
+        settings.pinImageModifiers = pinImageMods;
+        settings.pinImageKey = pinImageKeyVal;
         settings.customDataDir = customDataDir;
         NotesStore.NormalizeSettings(settings);
 
@@ -549,6 +1005,10 @@ public class DesktopNotes : ApplicationContext
         {
             papers[i].RefreshHoverFadeSetting();
         }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            pinImages[i].RefreshHoverFadeSetting();
+        }
 
         hotkeyRegistered = true;
         if (hotkeyWindow != null)
@@ -557,6 +1017,22 @@ public class DesktopNotes : ApplicationContext
                 !settings.hotkeyDisabled,
                 (uint)settings.hotkeyModifiers,
                 (Keys)settings.hotkeyKey);
+        }
+        quickCaptureRegistered = true;
+        if (quickCaptureHotkeyWindow != null)
+        {
+            quickCaptureRegistered = quickCaptureHotkeyWindow.Reconfigure(
+                !settings.quickCaptureDisabled,
+                (uint)settings.quickCaptureModifiers,
+                (Keys)settings.quickCaptureKey);
+        }
+        pinImageRegistered = true;
+        if (pinImageHotkeyWindow != null)
+        {
+            pinImageRegistered = pinImageHotkeyWindow.Reconfigure(
+                !settings.pinImageDisabled,
+                (uint)settings.pinImageModifiers,
+                (Keys)settings.pinImageKey);
         }
         RefreshOverlayMenu();
 
@@ -583,6 +1059,10 @@ public class DesktopNotes : ApplicationContext
         for (int i = 0; i < papers.Count; i++)
         {
             papers[i].EnsureOnScreen();
+        }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            pinImages[i].EnsureOnScreen();
         }
         RepositionToasts();
     }
@@ -613,7 +1093,7 @@ public class DesktopNotes : ApplicationContext
         {
             historyForm.Show();
         }
-        historyForm.Activate();
+        DpiHelper.ForceBringToFront(historyForm, false);
     }
 
     public void OpenArchiveDirectory()
@@ -667,7 +1147,7 @@ public class DesktopNotes : ApplicationContext
         return null;
     }
 
-    private void RefreshHistoryIfOpen()
+    public void RefreshHistoryIfOpen()
     {
         if (historyForm != null && !historyForm.IsDisposed && historyForm.Visible && !historyForm.IsRefreshing)
         {
@@ -871,19 +1351,101 @@ public class DesktopNotes : ApplicationContext
         return menu;
     }
 
-    public void ShowAll()
+    private bool HasActiveNotes()
     {
-        if (papers.Count == 0 && notes.Count == 0)
+        for (int i = 0; i < notes.Count; i++)
         {
-            Add(settings.defaultColor);
-        }
-        foreach (Paper p in papers)
-        {
-            if (!p.Data.closed)
+            if (notes[i] != null && !notes[i].closed)
             {
-                p.ShowNote(p.ClickThrough);
+                return true;
             }
         }
+        return false;
+    }
+
+    private Note FindMostRecentlyClosedNote()
+    {
+        Note bestDated = null;
+        DateTime bestTime = DateTime.MinValue;
+        Note lastFallback = null;
+
+        for (int i = 0; i < notes.Count; i++)
+        {
+            Note n = notes[i];
+            if (n == null || !n.closed)
+            {
+                continue;
+            }
+            lastFallback = n;
+            if (!string.IsNullOrWhiteSpace(n.closedAt))
+            {
+                DateTime parsed;
+                if (DateTime.TryParse(
+                        n.closedAt,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out parsed))
+                {
+                    DateTime utc = parsed.ToUniversalTime();
+                    if (bestDated == null || utc >= bestTime)
+                    {
+                        bestTime = utc;
+                        bestDated = n;
+                    }
+                }
+            }
+        }
+        return bestDated ?? lastFallback;
+    }
+
+    private bool EnsureAtLeastOneActiveNote()
+    {
+        if (HasActiveNotes())
+        {
+            return false;
+        }
+        Note recentClosed = FindMostRecentlyClosedNote();
+        if (recentClosed != null)
+        {
+            ReopenAnyNote(recentClosed);
+            return true;
+        }
+        Add(settings.defaultColor);
+        return true;
+    }
+
+    private void SurfaceActiveWindows()
+    {
+        for (int i = 0; i < papers.Count; i++)
+        {
+            if (!papers[i].Data.closed)
+            {
+                papers[i].BringToFrontActive();
+            }
+        }
+        for (int i = 0; i < pinImages.Count; i++)
+        {
+            if (!pinImages[i].Data.closed)
+            {
+                pinImages[i].BringToFrontActive();
+            }
+        }
+    }
+
+    public void ReopenFromLaunch()
+    {
+        EnsureAtLeastOneActiveNote();
+        if (!settings.keepTransparentOnReopen && HasClickThrough)
+        {
+            SetOverlayMode(false);
+        }
+        SurfaceActiveWindows();
+    }
+
+    public void ShowAll()
+    {
+        EnsureAtLeastOneActiveNote();
+        SurfaceActiveWindows();
     }
 
     public void ReopenClosed()
@@ -894,16 +1456,33 @@ public class DesktopNotes : ApplicationContext
             {
                 continue;
             }
-            note.closed = false;
-            Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
-            if (existing == null)
-            {
-                Open(note);
-            }
-            else
-            {
-                existing.ShowNote(existing.ClickThrough);
-            }
+            ReopenAnyNote(note);
+        }
+        Save();
+        RefreshHistoryIfOpen();
+    }
+
+    public void ReopenAnyNote(Note note)
+    {
+        if (note == null)
+        {
+            return;
+        }
+        if (!note.IsImageNote())
+        {
+            ReopenSingleNote(note);
+            return;
+        }
+        note.closed = false;
+        note.closedAt = null;
+        PinImageForm existingPin = pinImages.Find(delegate(PinImageForm w) { return w.Data == note; });
+        if (existingPin == null)
+        {
+            OpenPinImage(note);
+        }
+        else
+        {
+            existingPin.ShowNote(existingPin.ClickThrough);
         }
         Save();
         RefreshHistoryIfOpen();
@@ -915,7 +1494,13 @@ public class DesktopNotes : ApplicationContext
         {
             return null;
         }
+        if (note.IsImageNote())
+        {
+            ReopenAnyNote(note);
+            return null;
+        }
         note.closed = false;
+        note.closedAt = null;
         Paper existing = papers.Find(delegate(Paper window) { return window.Data == note; });
         if (existing == null)
         {
@@ -947,9 +1532,73 @@ public class DesktopNotes : ApplicationContext
             papers.Remove(existing);
             existing.Dispose();
         }
+        PinImageForm existingPin = pinImages.Find(delegate(PinImageForm w) { return w.Data == note; });
+        if (existingPin != null)
+        {
+            pinImages.Remove(existingPin);
+            existingPin.Dispose();
+        }
         Save();
         RefreshHistoryIfOpen();
         return true;
+    }
+
+    public void RestoreAnyNoteFromSnapshot(Note snapshotNote, bool overwriteExisting)
+    {
+        if (snapshotNote == null)
+        {
+            return;
+        }
+        if (!snapshotNote.IsImageNote())
+        {
+            RestoreNoteFromSnapshot(snapshotNote, overwriteExisting);
+            return;
+        }
+
+        Note existing = FindNoteById(snapshotNote.id);
+        if (existing != null && overwriteExisting)
+        {
+            if (!ArchiveNow())
+            {
+                return;
+            }
+            Note cloned = NotesStore.CloneNote(snapshotNote, false);
+            existing.imagePath = cloned.imagePath;
+            existing.imageWidth = cloned.imageWidth;
+            existing.imageHeight = cloned.imageHeight;
+            existing.imageScale = cloned.imageScale;
+            existing.x = cloned.x;
+            existing.y = cloned.y;
+            existing.pinned = cloned.pinned;
+            existing.overlayOpacity = cloned.overlayOpacity;
+            existing.closed = false;
+            existing.closedAt = null;
+
+            PinImageForm target = pinImages.Find(delegate(PinImageForm w) { return w.Data == existing; });
+            if (target == null)
+            {
+                target = OpenPinImage(existing);
+            }
+            target.ShowNote(false);
+            Save();
+            RefreshHistoryIfOpen();
+            return;
+        }
+
+        bool assignNewId = (existing != null) || string.IsNullOrWhiteSpace(snapshotNote.id);
+        Note copy = NotesStore.CloneNote(snapshotNote, assignNewId);
+        copy.closed = false;
+        copy.closedAt = null;
+        if (existing != null)
+        {
+            copy.x += 24;
+            copy.y += 24;
+        }
+        notes.Add(copy);
+        PinImageForm restored = OpenPinImage(copy);
+        restored.ShowNote(false);
+        Save();
+        RefreshHistoryIfOpen();
     }
 
     public Paper RestoreNoteFromSnapshot(Note snapshotNote, bool overwriteExisting)
@@ -985,6 +1634,7 @@ public class DesktopNotes : ApplicationContext
             existing.pomodoroBreakMinutes = cloned.pomodoroBreakMinutes;
             existing.tasks = cloned.tasks;
             existing.closed = false;
+            existing.closedAt = null;
 
             Paper target = papers.Find(delegate(Paper window) { return window.Data == existing; });
             if (target == null)
@@ -1006,6 +1656,7 @@ public class DesktopNotes : ApplicationContext
         bool assignNewId = (existing != null) || string.IsNullOrWhiteSpace(snapshotNote.id);
         Note copy = NotesStore.CloneNote(snapshotNote, assignNewId);
         copy.closed = false;
+        copy.closedAt = null;
         if (existing != null)
         {
             copy.x += 24;
@@ -1040,6 +1691,30 @@ public class DesktopNotes : ApplicationContext
         return paper;
     }
 
+    private void OpenAny(Note note)
+    {
+        if (note == null)
+        {
+            return;
+        }
+        if (note.IsImageNote())
+        {
+            OpenPinImage(note);
+        }
+        else
+        {
+            Open(note);
+        }
+    }
+
+    private PinImageForm OpenPinImage(Note note)
+    {
+        PinImageForm pin = new PinImageForm(this, note);
+        pinImages.Add(pin);
+        pin.ShowNote(overlayMode);
+        return pin;
+    }
+
     private Paper Open(Note note)
     {
         Paper paper = new Paper(this, note);
@@ -1048,12 +1723,76 @@ public class DesktopNotes : ApplicationContext
         return paper;
     }
 
+    public ContextMenuStrip BuildPinImageMenu(PinImageForm pin)
+    {
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add(Lang.T("进入透明穿透", "Transparent Mode"), null, delegate { pin.SetClickThrough(true); });
+
+        ToolStripMenuItem pinTopItem = (ToolStripMenuItem)menu.Items.Add(Lang.T("置顶", "Always on Top"), null, delegate { pin.TogglePin(); });
+        menu.Opening += delegate { pinTopItem.Checked = pin.Data.pinned; };
+
+        ToolStripMenuItem opMenu = new ToolStripMenuItem(Lang.T("穿透透明度", "Overlay Opacity"));
+        double[] levels = new double[] { 0.34, 0.55, 0.75, 0.88 };
+        string[] labels = new string[]
+        {
+            Lang.T("很淡 (34%)", "Ultra Light (34%)"),
+            Lang.T("柔和 (55%)", "Soft (55%)"),
+            Lang.T("适中 (75% 默认)", "Balanced (75% Default)"),
+            Lang.T("清晰 (88%)", "Crisp (88%)")
+        };
+        List<ToolStripMenuItem> opItems = new List<ToolStripMenuItem>();
+        for (int i = 0; i < levels.Length; i++)
+        {
+            double lv = levels[i];
+            ToolStripMenuItem item = new ToolStripMenuItem(labels[i], null, delegate { pin.ChangeOverlayOpacity(lv); });
+            item.Tag = lv;
+            opItems.Add(item);
+            opMenu.DropDownItems.Add(item);
+        }
+        menu.Opening += delegate
+        {
+            double cur = pin.Data.overlayOpacity > 0 ? pin.Data.overlayOpacity : NoteTint.DefaultIdleOpacity;
+            for (int i = 0; i < opItems.Count; i++)
+            {
+                opItems[i].Checked = Math.Abs(cur - (double)opItems[i].Tag) < 0.06;
+            }
+        };
+        menu.Items.Add(opMenu);
+
+        menu.Items.Add(Lang.T("恢复 100% 原尺寸", "Reset Size (100%)"), null, delegate { pin.ResetScale(); });
+        menu.Items.Add(Lang.T("复制图片", "Copy Image"), null, delegate { pin.CopyImageToClipboard(); });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Lang.T("暂时隐藏", "Hide Pin"), null, delegate { pin.HideNote(); });
+        menu.Items.Add(Lang.T("关闭到历史", "Close to History"), null, delegate
+        {
+            pin.ClosePinToHistory();
+        });
+        menu.Items.Add(Lang.T("删除贴图", "Delete Pin"), null, delegate
+        {
+            if (MessageBox.Show(
+                    pin,
+                    Lang.T("删除这张贴图？（删除前会自动归档当前记录）", "Delete this pinned image? (Current notes will be archived first.)"),
+                    Lang.T("删除贴图", "Delete Pin"),
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            {
+                DeleteNotePermanently(pin.Data);
+            }
+        });
+        return menu;
+    }
+
     public void SetOverlayMode(bool enabled)
     {
         overlayMode = enabled;
         foreach (Paper p in papers)
         {
             p.SetClickThrough(enabled);
+        }
+        foreach (PinImageForm pin in pinImages)
+        {
+            pin.SetClickThrough(enabled);
         }
         RefreshOverlayMenu();
     }
@@ -1596,6 +2335,18 @@ public class DesktopNotes : ApplicationContext
             {
                 hotkeyWindow.Dispose();
             }
+            if (quickCaptureHotkeyWindow != null)
+            {
+                quickCaptureHotkeyWindow.Dispose();
+            }
+            if (pinImageHotkeyWindow != null)
+            {
+                pinImageHotkeyWindow.Dispose();
+            }
+            if (quickCaptureForm != null && !quickCaptureForm.IsDisposed)
+            {
+                quickCaptureForm.Dispose();
+            }
             if (historyForm != null && !historyForm.IsDisposed)
             {
                 historyForm.AllowRealClose();
@@ -1628,6 +2379,10 @@ public class DesktopNotes : ApplicationContext
             foreach (Paper p in papers)
             {
                 p.Dispose();
+            }
+            foreach (PinImageForm pin in pinImages)
+            {
+                pin.Dispose();
             }
         }
         base.Dispose(disposing);

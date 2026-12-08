@@ -53,6 +53,7 @@ public class Note
     private int widthField;
     private bool pinnedField;
     private bool closedField;
+    private string closedAtField;
     private bool collapsedField;
     private double overlayOpacityField;
     private string overlayContrastField;
@@ -62,6 +63,10 @@ public class Note
     private int pomodoroFocusMinutesField;
     private int pomodoroBreakMinutesField;
     private List<TaskItem> tasksField;
+    private string imagePathField;
+    private int imageWidthField;
+    private int imageHeightField;
+    private double imageScaleField;
 
     public string id
     {
@@ -123,6 +128,12 @@ public class Note
         set { closedField = value; }
     }
 
+    public string closedAt
+    {
+        get { return closedAtField; }
+        set { closedAtField = value; }
+    }
+
     public bool collapsed
     {
         get { return collapsedField; }
@@ -176,6 +187,35 @@ public class Note
         get { return tasksField; }
         set { tasksField = value; }
     }
+
+    public string imagePath
+    {
+        get { return imagePathField; }
+        set { imagePathField = value; }
+    }
+
+    public int imageWidth
+    {
+        get { return imageWidthField; }
+        set { imageWidthField = value; }
+    }
+
+    public int imageHeight
+    {
+        get { return imageHeightField; }
+        set { imageHeightField = value; }
+    }
+
+    public double imageScale
+    {
+        get { return imageScaleField; }
+        set { imageScaleField = value; }
+    }
+
+    public bool IsImageNote()
+    {
+        return !string.IsNullOrWhiteSpace(imagePathField);
+    }
 }
 
 public class OverlayTaskLayout
@@ -200,6 +240,14 @@ public class AppSettings
     private string customDataDirField;
     private bool hoverFadeDisabledField;
     private string languageField;
+    private bool quickCaptureDisabledField;
+    private int quickCaptureModifiersField;
+    private int quickCaptureKeyField;
+    private string lastQuickCaptureNoteIdField;
+    private bool pinImageDisabledField;
+    private int pinImageModifiersField;
+    private int pinImageKeyField;
+    private bool keepTransparentOnReopenField;
 
     public bool muteReminders
     {
@@ -253,6 +301,54 @@ public class AppSettings
     {
         get { return languageField; }
         set { languageField = value; }
+    }
+
+    public bool quickCaptureDisabled
+    {
+        get { return quickCaptureDisabledField; }
+        set { quickCaptureDisabledField = value; }
+    }
+
+    public int quickCaptureModifiers
+    {
+        get { return quickCaptureModifiersField; }
+        set { quickCaptureModifiersField = value; }
+    }
+
+    public int quickCaptureKey
+    {
+        get { return quickCaptureKeyField; }
+        set { quickCaptureKeyField = value; }
+    }
+
+    public string lastQuickCaptureNoteId
+    {
+        get { return lastQuickCaptureNoteIdField; }
+        set { lastQuickCaptureNoteIdField = value; }
+    }
+
+    public bool pinImageDisabled
+    {
+        get { return pinImageDisabledField; }
+        set { pinImageDisabledField = value; }
+    }
+
+    public int pinImageModifiers
+    {
+        get { return pinImageModifiersField; }
+        set { pinImageModifiersField = value; }
+    }
+
+    public int pinImageKey
+    {
+        get { return pinImageKeyField; }
+        set { pinImageKeyField = value; }
+    }
+
+    public bool keepTransparentOnReopen
+    {
+        get { return keepTransparentOnReopenField; }
+        set { keepTransparentOnReopenField = value; }
     }
 }
 
